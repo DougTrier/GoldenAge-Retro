@@ -91,7 +91,9 @@ import com.goldenageretro.launcher.apps.NativePortsPanel
 import com.goldenageretro.launcher.capture.Capture
 import com.goldenageretro.launcher.capture.CaptureShortcut
 import com.goldenageretro.launcher.catalog.DiscoverPanel
-import com.goldenageretro.launcher.hop.HopPanel
+import com.goldenageretro.launcher.hop.HopHost
+import com.goldenageretro.launcher.hop.HopPlayer
+import com.goldenageretro.launcher.hop.LocalHopPlayer
 import com.goldenageretro.launcher.launch.GameLauncher
 import com.goldenageretro.launcher.shortcuts.GameShortcutsPanel
 import com.goldenageretro.launcher.typewriter.PrimaryTypewriterOverlay
@@ -363,6 +365,7 @@ internal fun FoundationShell(
     }
     val openTimeMachineForGame = rememberOpenTimeMachineForGame(appContext, router, steer)
     CompositionLocalProvider(
+        LocalHopPlayer provides remember(router) { HopPlayer(router) },
         LocalPrimary provides primary,
         LocalShellNavigation provides navigation,
         LocalCompanionSurface provides companion,
@@ -654,24 +657,23 @@ private fun ShellModalsHost(
     if (router.androidOpen) AndroidGamesPanel(theme) { router.androidOpen = false }
     if (router.nativePortsOpen) NativePortsPanel(theme) { router.nativePortsOpen = false }
     if (router.collectionsOpen) CollectionsPanel(theme) { router.collectionsOpen = false }
-    if (router.discoverOpen) DiscoverPanel(
-        theme = theme,
-        initialLaunch = router.discoverLaunch,
-        onClearInitialLaunch = { router.discoverLaunch = null },
-    ) {
-        router.discoverOpen = false
-        router.discoverLaunch = null
+    if (router.discoverOpen) {
+        val visit = router.hopVisit
+        val backToHop: (() -> Unit)? = remember(router, visit) {
+            visit?.let { id -> { router.finishDiscover(id, returnToHop = true) } }
+        }
+        CompositionLocalProvider(
+            com.goldenageretro.launcher.catalog.timemachine.LocalReturnToHop provides backToHop,
+        ) {
+            DiscoverPanel(
+                theme = theme,
+                initialLaunch = router.discoverLaunch,
+                onClearInitialLaunch = { router.discoverLaunch = null },
+            ) { router.finishDiscover(visit) }
+        }
     }
     if (router.shortcutsOpen) GameShortcutsPanel(theme) { router.shortcutsOpen = false }
-    if (router.hopOpen) HopPanel(
-        theme = theme,
-        initialTrack = router.hopInitialTrack,
-        initialDeckMode = router.hopInitialDeckMode,
-    ) {
-        router.hopOpen = false
-        router.hopInitialTrack = null
-        router.hopInitialDeckMode = null
-    }
+    LocalHopPlayer.current?.let { HopHost(theme, router, it) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

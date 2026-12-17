@@ -1364,7 +1364,7 @@ private fun DrawScope.drawPlate(scene: HopScene) {
     if (playing == null || table.failed || table.totalFrames <= 0) return
     val preview = table.previewFrame()
     // In the run-out groove the side is over: the counter stays at the end while the platter turns on.
-    val played = if (table.armMode == ArmMode.RUNOUT) table.totalFrames.toDouble() else scene.state.position
+    val played = table.playbackFrame(scene.state)
     val now = clock(preview ?: played, table.sampleRate)
     val whole = clock(table.totalFrames.toDouble(), table.sampleRate)
     val counter = if (scene.crateCount > 0) "   ${scene.crateIndex + 1} / ${scene.crateCount}" else ""

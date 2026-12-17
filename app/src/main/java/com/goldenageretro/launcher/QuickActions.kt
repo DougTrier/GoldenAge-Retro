@@ -132,6 +132,13 @@ internal fun QuickActionsPanel(theme: Theme, onAction: (QuickAction) -> Unit, on
                 }
                 Action(stringResource(R.string.reel_close), theme, compact = true, action = onClose)
             }
+            val music = com.goldenageretro.launcher.hop.LocalHopPlayer.current
+            if (music != null && music.kept) {
+                Action(stringResource(R.string.hop_player_controls), theme, compact = true, action = {
+                    onClose()
+                    music.expanded = true
+                })
+            }
             Box(
                 Modifier
                     .fillMaxWidth()

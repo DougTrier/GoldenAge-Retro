@@ -88,6 +88,9 @@ internal class ShellRouterState(
     var nativePortsOpen by mutableStateOf(false)
     var collectionsOpen by mutableStateOf(false)
     var discoverOpen by mutableStateOf(false)
+    // Save only the visit token. Never replay a song, a URI or a warp request after recreation.
+    var hopVisit by mutableStateOf<Long?>(null)
+        private set
     var discoverLaunch by mutableStateOf<com.goldenageretro.launcher.catalog.timemachine.TimeMachineLaunchRequest?>(null)
     var shortcutsOpen by mutableStateOf(false)
     var hopOpen by mutableStateOf(false)
@@ -149,10 +152,29 @@ internal class ShellRouterState(
         collectionsOpen = false
         discoverOpen = false
         discoverLaunch = null
+        hopVisit = null
         shortcutsOpen = false
         hopOpen = false
         hopInitialTrack = null
         hopInitialDeckMode = null
+    }
+
+    fun openMusicEdition(focus: com.goldenageretro.launcher.hop.MusicFocus) {
+        if (!hopOpen) return
+        val request = focus.request()
+        dismissOverlays()
+        discoverLaunch = request
+        hopVisit = request.requestId
+        discoverOpen = true
+    }
+
+    /** Ignore a late companion click after the original newspaper has already closed. */
+    fun finishDiscover(visit: Long?, returnToHop: Boolean = false) {
+        if (!discoverOpen || hopVisit != visit) return
+        discoverOpen = false
+        discoverLaunch = null
+        hopVisit = null
+        if (returnToHop && visit != null) openHop()
     }
 
     /** Opens The Hop overlay cleanly, optionally selecting the matching physical deck (Vinyl/CD/Cassette) and playing [track]. */
@@ -368,7 +390,7 @@ internal class ShellRouterState(
                     it.pageName, it.section, it.manualResources,
                     it.settingsTile, it.settingsGroup, it.returnToDeviceSetup,
                     it.offeredSetupScreens, it.discoverOpen, it.hopOpen,
-                    it.randomOpen, it.androidOpen, it.nativePortsOpen, it.collectionsOpen, it.shortcutsOpen,
+                    it.randomOpen, it.androidOpen, it.nativePortsOpen, it.collectionsOpen, it.shortcutsOpen, it.hopVisit,
                 )
             },
             restore = { saved ->
@@ -389,6 +411,7 @@ internal class ShellRouterState(
                     nativePortsOpen = saved.getOrNull(11) as? Boolean ?: false
                     collectionsOpen = saved.getOrNull(12) as? Boolean ?: false
                     shortcutsOpen = saved.getOrNull(13) as? Boolean ?: false
+                    if (discoverOpen) hopVisit = saved.getOrNull(14) as? Long
                 }
             },
         )

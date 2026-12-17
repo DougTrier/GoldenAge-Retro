@@ -91,6 +91,6 @@ internal object ManualFeatureTopics {
         // The Hop & Network Music Libraries (build 42, Astra R09), appended after existing topics.
         topic("manual.the_hop", R.string.hop_manual_title, R.string.hop_manual_body,
             "the hop", "record player", "vinyl", "turntable", "cd player", "cassette", "music folder",
-            "network music", "online album art", "scrape art", "offline music"),
+            "music controls", "music edition", "pocket watch", "network music", "online album art", "scrape art", "offline music"),
     ))
 }

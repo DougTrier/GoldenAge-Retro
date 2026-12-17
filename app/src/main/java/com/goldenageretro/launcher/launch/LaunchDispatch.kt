@@ -47,6 +47,7 @@ internal fun startWithPath(
         ?.let(CompanionEntries::prepareSourceLaunch)
     fun dispatch() {
         // A game starting never shares its storage with background hashing (INV-541) or queued UI haptics.
+        com.goldenageretro.launcher.hop.HopHandoff.beforeGame()
         ContentHashWork.stop()
         com.goldenageretro.launcher.HapticFeedbackEngine.cancelPending()
         try {

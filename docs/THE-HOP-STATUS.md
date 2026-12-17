@@ -405,3 +405,25 @@ Reuses GoldenAge Retro's proven SMB 3.1.1 security boundary and **Project Warp S
 - **Astra Independent Audit Remediations (`R01`–`R09`, Build `42` / `1.34.0.0`):** Incremented source identity to `1.34.0.0` / `versionCode = 42` preserving strict `UpdateAdmission` (`R01`); aligned in-app & Privacy disclosures and kept one-off **Scrape Art** / **Find Art** from mutating an opted-out online-art preference (`R02`); replaced filename-only offline matching with verified byte-size + SHA-256 content identity, collision disambiguation, and unique nonce-owned staging documents (`R03`); added `completed_gen` checkpoint certification so interrupted scans never carry forward unpruned rows (`R04`); wired immediate cancellable stream closure, per-lane `HopMultiLaneCanceller`, sidecar `CancellationException` propagation, and honest `Cancelling → Cancelled/CleanupFailed` terminal status (`R05`); surfaced explicit `Partial` folder-budget outcomes preserving last-complete scan metadata (`R06`); added aligned focusable Compose semantics & mechanical interlocks for drawn CD/Cassette controls (`R07`, `INV-HOP-A11Y-001`); hardened shared SMB Vault `Forget` to fail closed on unreadable Hop profile stores under `writeMutex` (`R08`); fixed Local Hub server-only save messaging (`rootId == null`) and added player-facing `manual.the_hop` offline manual guidance (`R09`); and extended `generate_invariants_index.py` to index all named `INV-HOP-*` invariants in `docs/INVARIANTS.md`.
 - **Explicitly Excluded from Current Qualification Pass:** Physical NAS reboot/disruption testing, 30-minute continuous thermal/battery soak testing, exhaustive 1 TB full-collection stress benchmarking, and physical testing outside the approved three-device matrix.
 
+## Pocket Watch release qualification
+
+The GASS behavioral gate runs the offline album and disc checks in HopPlayerTest. Missing or skipped
+receipts fail the gate. It checks the abbreviated two-disc album against the packaged catalog, conflicts
+in artist, title, date, disc count and release ID, the MusicBrainz reference layout, exact FLAC sample
+boundaries, disc order and incomplete sets. A timing match can be shared by several pressings.
+
+### Device check before release
+
+1. Use a known, complete, numbered two-disc FLAC rip through the NAS folder picker. Record the app
+   revision and device model privately. Leave the original files and player volume unchanged.
+2. Load the album in The Hop and open the Pocket Watch. Check the local date, artist, title and format
+   against an independent catalog. No online action should be needed for a packaged reference.
+3. Request the MusicBrainz edition check. Verify each disc matches and that the source stays read-only.
+   Record unavailable provider data separately from a mismatch. A service outage leaves this step pending.
+4. Open the Music Edition. Confirm the release date in the masthead, artist in the center and games on
+   the left. Repeat with a game to verify that the game returns to the center. Close the watch during
+   a lookup and reopen another album to check that the previous result cannot replace it.
+5. From The Hop, open the paper with a track loaded. Check both Back and the header return button on
+   separate visits. Confirm the deck and selection survive and playback is never started by returning.
+   A regular Discover or game visit must have no player return button. A successful game handoff
+   must leave the music player closed.

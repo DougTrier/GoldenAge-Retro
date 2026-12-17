@@ -359,6 +359,7 @@ internal fun FrontPagePocketWatchSpotlightColumn(
         when {
             onlineProfile != null && onlineProfile.summary.isNotBlank() -> onlineProfile.summary
             !focus.localDescription.isNullOrBlank() -> focus.localDescription
+            focus.isEraEstimate -> "No verified game history is available for this title. ${focus.releaseDateDisplay}."
             focus.archiveRecord != null -> {
                 val rec = focus.archiveRecord
                 val reg = rec.region.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
@@ -396,6 +397,11 @@ internal fun FrontPagePocketWatchSpotlightColumn(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        if (focus.isEraEstimate) {
+            BasicText("Release date unknown · browsing ${almanac.year}", style = TextStyle(
+                color = NewsprintPalette.InkMuted, fontFamily = FontFamily.Serif, fontSize = 11.sp,
+            ))
+        }
         BasicText(
             text = focus.displayTitle,
             style = TextStyle(
@@ -409,6 +415,30 @@ internal fun FrontPagePocketWatchSpotlightColumn(
             overflow = TextOverflow.Ellipsis,
         )
         Box(Modifier.fillMaxWidth(0.65f).height(1.2.dp).background(NewsprintPalette.RuleDark))
+
+        BasicText(
+            text = "    $storyText",
+            style = TextStyle(
+                color = NewsprintPalette.InkBody,
+                fontFamily = FontFamily.Serif,
+                fontSize = 11.3.sp,
+                lineHeight = 15.8.sp,
+            ),
+        )
+        BasicText(
+            text = if (loadingProfile && onlineProfile == null) {
+                "$storySourceNote · Checking archive desk…"
+            } else {
+                storySourceNote
+            },
+            style = TextStyle(
+                color = NewsprintPalette.InkMuted,
+                fontFamily = FontFamily.Serif,
+                fontStyle = FontStyle.Italic,
+                fontSize = 9.2.sp,
+                lineHeight = 12.5.sp,
+            ),
+        )
 
         NewsprintHalftoneBoxArt(
             coverBitmap = coverBitmap,
@@ -457,30 +487,6 @@ internal fun FrontPagePocketWatchSpotlightColumn(
         }
 
         Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))
-
-        BasicText(
-            text = "    $storyText",
-            style = TextStyle(
-                color = NewsprintPalette.InkBody,
-                fontFamily = FontFamily.Serif,
-                fontSize = 11.3.sp,
-                lineHeight = 15.8.sp,
-            ),
-        )
-        BasicText(
-            text = if (loadingProfile && onlineProfile == null) {
-                "$storySourceNote · Checking archive desk…"
-            } else {
-                storySourceNote
-            },
-            style = TextStyle(
-                color = NewsprintPalette.InkMuted,
-                fontFamily = FontFamily.Serif,
-                fontStyle = FontStyle.Italic,
-                fontSize = 9.2.sp,
-                lineHeight = 12.5.sp,
-            ),
-        )
 
         if (refLinks.isNotEmpty()) {
             Box(Modifier.fillMaxWidth().height(0.8.dp).background(NewsprintPalette.RuleLight))

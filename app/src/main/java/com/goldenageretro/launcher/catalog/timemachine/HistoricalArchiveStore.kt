@@ -208,6 +208,22 @@ internal class HistoricalArchiveStore internal constructor(
         limit = limit,
     )
 
+    /** Local music evidence only. Never resolve a song by title alone or send the listening history online. */
+    fun artistReleases(artist: String): List<HistoricalArchiveRecord> {
+        if (artist.isBlank() || artist.length > 256) return emptyList()
+        return withReadOnly { db ->
+            val sql = "$SELECT_RECORD_COLS WHERE r.category = 'MUSIC' AND e.maker_or_artist = ? COLLATE NOCASE " +
+                "AND r.event_type = 'ORIGINAL_RELEASE' AND r.conflict_status = 'NONE' " +
+                "AND r.verification_status NOT IN ('UNVERIFIED','REJECTED') ORDER BY r.year, r.release_id LIMIT 129"
+            db.prepare(sql).use { stmt ->
+                stmt.bindText(1, artist)
+                val rows = mutableListOf<HistoricalArchiveRecord>()
+                while (stmt.step()) rows.add(readArchiveRecord(stmt))
+                if (rows.size > 128) emptyList() else rows
+            }
+        }.orEmpty()
+    }
+
     /** Indexed query for any historical category (`GAME`, `HARDWARE`, `MUSIC`, `FILM_TV`, `PRINT`, `VIDEO_REF`). */
     fun queryCategory(
         category: HistoricalCategory,

@@ -117,7 +117,7 @@ internal fun DiscoverPanel(
         )
         return
     }
-    ClassicDiscoverPanel(theme, onClose)
+    ClassicDiscoverPanel(theme, com.goldenageretro.launcher.catalog.timemachine.LocalReturnToHop.current ?: onClose)
 }
 
 @Composable

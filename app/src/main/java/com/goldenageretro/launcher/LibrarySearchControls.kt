@@ -11,6 +11,7 @@ package com.goldenageretro.launcher
 
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
+import com.goldenageretro.launcher.hop.hopSearchAnchor
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -204,6 +205,7 @@ internal fun SearchField(
     Row(
         Modifier
             .fillMaxWidth()
+            .hopSearchAnchor(entry.typing)
             .defaultMinSize(minHeight = 42.dp)
             .clip(wellShape)
             .background(wellFill, wellShape)

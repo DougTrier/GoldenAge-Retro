@@ -90,6 +90,7 @@ internal class PlatformAndroidGameStartPort(context: Context) : AndroidGameStart
     override fun start(locator: AndroidGameLocator) {
         val user = profile(locator) ?: throw ActivityNotFoundException("Profile not startable")
         val launcher = apps ?: throw ActivityNotFoundException("LauncherApps unavailable")
+        com.goldenageretro.launcher.hop.HopHandoff.beforeGame()
         launcher.startMainActivity(ComponentName(locator.packageName, locator.activityName), user, null, null)
     }
 

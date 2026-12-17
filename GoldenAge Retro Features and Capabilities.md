@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.34.0.1 · build 43**. The [release notes](docs/releases/v1.34.0.1.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.34.0.1 · build 43.** See the [build 43 source notes](docs/releases/build43.md) for music search, bounded artwork and SMB connection handling in The Hop.
+**Current source: Version 1.34.1.0 · build 44.** See the [build 44 source notes](docs/releases/build44.md) for the floating music player, CD identification and Pocket Watch Music Edition.
 
 ## Explore the features
 

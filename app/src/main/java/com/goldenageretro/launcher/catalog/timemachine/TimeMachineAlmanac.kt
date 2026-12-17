@@ -153,6 +153,9 @@ internal object TimeMachineAlmanac {
     @Volatile
     private var cached: Map<Int, YearInReview>? = null
 
+    internal fun annualSongs(context: Context): Map<Int, List<String>> =
+        load(context).mapValues { it.value.hitSongs }
+
     fun forYear(context: Context, year: Int): YearInReview {
         val map = load(context)
         if (year > 2026) return futureProofRecord(year, map[2026])

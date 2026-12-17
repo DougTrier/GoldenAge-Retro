@@ -223,6 +223,8 @@ internal class HopRecordInfo(
     val album: String = "",
     val backArt: ImageBitmap? = null,
     val labelArt: ImageBitmap? = null,
+    val yearTag: String = "",
+    val albumEvidence: HopAlbumProvenance? = null,
     val artSourceLabel: String = "GoldenAge Records",
     val isVerifiedVinylLabel: Boolean = false,
     val cdCover: ImageBitmap? = null,
@@ -1236,6 +1238,8 @@ internal object HopCrate {
                 album = tags.album.ifEmpty { track.album },
                 backArt = resolved?.backDetail,
                 labelArt = centerLabel,
+                yearTag = tags.year.ifBlank { track.year },
+                albumEvidence = resolved?.provenance,
                 artSourceLabel = resolved?.sourceLabel ?: if (tags.hasEmbeddedArt) "Embedded Tag Art" else "GoldenAge Records",
                 isVerifiedVinylLabel = centerLabel != null,
             )

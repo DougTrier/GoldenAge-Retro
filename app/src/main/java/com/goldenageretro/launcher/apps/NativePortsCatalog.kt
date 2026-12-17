@@ -309,6 +309,7 @@ internal object NativePortsCatalog {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val opts = CompanionLaunches.gameOptions(context, port.component)
         return try {
+            com.goldenageretro.launcher.hop.HopHandoff.beforeGame()
             if (opts != null) context.startActivity(intent, opts)
             else context.startActivity(intent)
             true

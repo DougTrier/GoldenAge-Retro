@@ -448,6 +448,7 @@ internal fun RandomGameStandardCabinetDialog(
     ) {
         RegisterLocalCompanionInput()
         LibraryDialogInput()
+        com.goldenageretro.launcher.hop.HopDialogPlayer()
         FullScreen()
         Box(
             Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.86f)),

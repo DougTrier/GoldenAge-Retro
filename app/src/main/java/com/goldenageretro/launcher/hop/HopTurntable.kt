@@ -45,6 +45,17 @@ internal enum class ArmMode {
     RUNOUT,
 }
 
+/** With the stylus lifted, the platter can turn for minutes without playing another sample. */
+internal fun trackClockFrame(mode: ArmMode, rolling: Double, held: Double, frames: Long): Double {
+    val position = when (mode) {
+        ArmMode.DOWN -> rolling
+        ArmMode.CUED, ArmMode.LANDING, ArmMode.HELD -> held
+        ArmMode.RUNOUT -> frames.toDouble()
+        ArmMode.REST, ArmMode.TRAVEL -> 0.0
+    }
+    return if (position.isFinite()) position.coerceIn(0.0, frames.coerceAtLeast(0).toDouble()) else 0.0
+}
+
 internal enum class HopFormat { LP, SINGLE }
 
 /** A moment the hand should feel. The screen turns these into haptics. */
@@ -104,6 +115,9 @@ internal class HopTurntable(
         private set
     var reverse by mutableStateOf(false)
         private set
+    var playerVolume by androidx.compose.runtime.mutableFloatStateOf(1f)
+        private set
+
     var motor by mutableStateOf(false)
         private set
     /** Fine pitch trim (-8% .. +8%) controlled by the manual strobe-sync fader; 0% is Quartz-Lock nominal speed. */
@@ -166,12 +180,15 @@ internal class HopTurntable(
 
     private var travelTarget = armRadius
     private var afterTravel = ArmMode.REST
+    private val platterPhase = HopPlatterPhase()
     private var heldFrame = 0.0
     private var armMoved = false
     private var landedAtNanos = 0L
     private var runoutStartTurns = 0.0
     private var runoutTicks = 0
     private var sideEnding = false
+    val playbackRequested: Boolean get() = motor || playWhenReady || pendingContinuousPlay ||
+        cdMachine.wantsPlayback || tapeMachine.wantsPlayback
     private var playWhenReady = false
     private var pendingContinuousPlay = false
     private var pendingDropSeekProgress: Double? = null
@@ -239,6 +256,7 @@ internal class HopTurntable(
         // The instant the new VinylTrackInfo attaches, re-sync motor & playback mode into C++ ONLY if
         // the current playback intent has not been invalidated by an interruption (`INV-GB-05`).
         val activeTrack = deck.track
+        platterPhase.update(state.turns, activeTrack != null, state.rate, elapsed.toDouble())
         if (activeTrack != null && activeTrack !== syncedTrack) {
             syncedTrack = activeTrack
             applyMode()
@@ -583,6 +601,27 @@ internal class HopTurntable(
         engine.seekTo(0.0)
     }
 
+    var onPocketWatch: (() -> Unit)? = null
+
+    fun adjustPlayerVolume(value: Float) {
+        if (!value.isFinite()) return
+        playerVolume = value.coerceIn(0f, 1f)
+        applySettingsToEngine()
+    }
+
+    fun playbackFrame(state: VinylState): Double = trackClockFrame(
+        armMode, state.position, if (armMoved) previewFrame() ?: heldFrame else heldFrame, totalFrames,
+    )
+
+    fun seekFromPlayer(fraction: Float) {
+        if (!fraction.isFinite() || totalFrames <= 0 || armMode !in listOf(ArmMode.DOWN, ArmMode.CUED)) return
+        heldFrame = (totalFrames - 1).toDouble() * fraction.coerceIn(0f, 1f)
+        armMoved = false
+        engine.seekTo(heldFrame)
+        armRadius = grooveBand.radiusAt(fraction.toDouble())
+        landedAtNanos = lastNanos
+    }
+
     private fun applySettingsToEngine() {
         // Vinyl crackle is strictly suppressed in CD mode without mutating the saved vinyl setting (`HOP-CD-AUD-005`).
         val effectiveCrackle = if (settings.deckMode == HopDeckMode.VINYL && settings.crackleEnabled) {
@@ -592,7 +631,7 @@ internal class HopTurntable(
         }
         engine.setCrackle(effectiveCrackle)
         val fxGain = if (settings.mechanicalSfxEnabled || effectiveCrackle > 0.0) 1.0 else 0.0
-        session.setGains(1.0, fxGain)
+        session.setGains(playerVolume.toDouble(), fxGain * playerVolume)
     }
 
     private fun playSfx(sound: HopSound) {
@@ -735,6 +774,7 @@ internal class HopTurntable(
         playIntentGate.recordPendingStart()
         pendingDropSeekProgress = seekProgress.coerceIn(0.0, 0.995)
         pendingContinuousPlay = true
+        platterPhase.switchingTrack()
         deck.load { PcmDecoder.open(app, track.uri) }
         runMotor(true)
         applyMode()
@@ -796,6 +836,7 @@ internal class HopTurntable(
         val wantAutoPlay = play && settings.autoDropOnLoad
         if (wantAutoPlay) playIntentGate.recordPendingStart() else playIntentGate.invalidateOnInterruption()
         playWhenReady = wantAutoPlay
+        platterPhase.replaceDisc()
         deck.load { PcmDecoder.open(app, track.uri) }
         engine.setStylusDown(false)
         applyMode()
@@ -853,6 +894,7 @@ internal class HopTurntable(
         )
         arrival = 1f
         flipProgress = 1f
+        platterPhase.switchingTrack()
         deck.load { PcmDecoder.open(app, track.uri) }
         applyMode()
         if (play && openOutput()) runMotor(true) else if (motor) runMotor(true)
@@ -888,6 +930,7 @@ internal class HopTurntable(
         flipProgress = 1f
         playIntentGate.recordPendingStart()
         pendingContinuousPlay = true
+        platterPhase.switchingTrack()
         deck.load { PcmDecoder.open(app, track.uri) }
         runMotor(true)
         applyMode()
@@ -927,6 +970,7 @@ internal class HopTurntable(
         flipProgress = 0f
         if (play) playIntentGate.recordPendingStart() else playIntentGate.invalidateOnInterruption()
         playWhenReady = play
+        platterPhase.replaceDisc()
         deck.load { PcmDecoder.open(app, track.uri) }
         engine.setStylusDown(false)
         applyMode()
@@ -949,7 +993,7 @@ internal class HopTurntable(
     fun platterDegrees(state: VinylState, nowNanos: Long): Float {
         val ahead = ((nowNanos - state.positionNanos) / 1e9).coerceIn(0.0, MAX_STEP_SECONDS.toDouble())
         val turns = state.turns + state.rate * recordRpm.perMinute / 60.0 * ahead
-        return ((turns - floor(turns)) * 360.0).toFloat()
+        return platterPhase.degrees(turns)
     }
 
     // ---- The output. ----

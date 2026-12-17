@@ -25,6 +25,8 @@ SPDX-License-Identifier: Apache-2.0
     <string name="tm_a11y_almanac_tab">Switch between matching games and Year in Review</string>
     <string name="tm_a11y_pocket_watch">Open historical Year in Review newspaper for %1$s</string>
     <string name="tm_a11y_np_zoom">Toggle newspaper magnification</string>
+    <string name="tm_return_hop">← The Hop</string>
+    <string name="tm_a11y_return_hop">Return to The Hop</string>
     <string name="tm_a11y_np_menu">Show newspaper menu and navigation bar</string>
     <string name="tm_a11y_np_section">Open newspaper section %1$s</string>
     <string name="tm_a11y_np_edition">Switch between Year in Review and Point in Time edition</string>

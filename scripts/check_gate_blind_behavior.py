@@ -39,6 +39,7 @@ TRANSFER_PAGE_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/transfe
 TRANSFER_FOLDER_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/transfer/TransferFolderPage.kt"
 GB_TEST_CLASS = "com.goldenageretro.launcher.GateBlindBehavioralRegressionTest"
 EX_TEST_CLASS = "com.goldenageretro.launcher.ExploratoryAuditBehavioralRegressionTest"
+PLAYER_TEST_CLASS = "com.goldenageretro.launcher.hop.HopPlayerTest"
 HOP_TEST_CLASS = "com.goldenageretro.launcher.hop.HopBuild43Test"
 FA_APP_TEST_CLASS = "com.goldenageretro.launcher.ForensicAuditBehavioralRegressionTest"
 FA_PERSIST_TEST_CLASS = "com.goldenageretro.persistence.ForensicPersistenceBehavioralRegressionTest"
@@ -704,7 +705,19 @@ const hopDoBrowse = globalThis.__hopDoBrowse;
     return 10
 
 
-def _verify_junit_receipt(xml_path: Path, required_prefixes: list[str]) -> int:
+# These exact replay names must survive refactors. Hardware/provider availability is tested separately.
+MUSIC_WATCH_REPLAYS = (
+    "musicReturnSurvivesRotationAndCannotHijackDiscoverOrGameHandoff",
+    "abbreviatedCompilationRequiresIndependentEvidence",
+    "discIdMatchesPublishedMusicBrainzExample",
+    "readsOnlyStreamInfoAndNeverRoundsSamples",
+    "discBoundariesAndIncompleteRipsFailClosed",
+    "watchRejectsConflictingProviderMetadataAndKeepsTimingsLocal",
+    "musicFeatureUsesExactCreditsAndDoesNotLeakFutureMilestones",
+)
+
+
+def _verify_junit_receipt(xml_path: Path, required_prefixes: list[str], *, exact: tuple[str, ...] = ()) -> int:
     if not xml_path.is_file():
         raise AssertionError(f"Expected JUnit XML receipt missing: {xml_path}")
     tree = ET.parse(xml_path)
@@ -715,7 +728,8 @@ def _verify_junit_receipt(xml_path: Path, required_prefixes: list[str]) -> int:
     skipped = int(suite.attrib.get("skipped", "0"))
     names = {tc.attrib.get("name", "") for tc in suite.findall("testcase")}
     missing = [p for p in required_prefixes if not any(n.startswith(p) for n in names)]
-    if total < len(required_prefixes) or failures != 0 or errors != 0 or skipped != 0 or missing:
+    missing.extend(n for n in exact if n not in names)
+    if total < len(required_prefixes) + len(exact) or failures != 0 or errors != 0 or skipped != 0 or missing:
         raise AssertionError(
             f"Behavioral suite receipt incomplete ({xml_path.name}): tests={total} failures={failures} errors={errors} skipped={skipped} missing={missing}"
         )
@@ -737,6 +751,7 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
         "--tests",
         FA_APP_TEST_CLASS,
         "--tests", HOP_TEST_CLASS,
+        "--tests", PLAYER_TEST_CLASS,
         ":core:persistence:testDebugUnitTest",
         "--rerun",
         "--tests",
@@ -773,6 +788,12 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
     )
     fa_app += _verify_junit_receipt(ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{HOP_TEST_CLASS}.xml",
                                     [f"hop43_{i}_" for i in range(1, 27)])
+    fa_app += _verify_junit_receipt(
+        ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{PLAYER_TEST_CLASS}.xml",
+        ["albumFirstAndSingle", "ambiguousArtist", "ignoresInventedDay", "draggingAndRotation",
+         "newDecoderOnSameSide", "closingDuringDigitalLoad", "pausedClockDoesNotAdvance"],
+        exact=MUSIC_WATCH_REPLAYS,
+    )
     fa_persist = _verify_junit_receipt(FA_PERSIST_JUNIT_XML, ["fa01_", "fa02_"])
     fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_", "fd09_"])
     fa_bbs_android = _verify_junit_receipt(FA_BBS_ANDROID_JUNIT_XML, ["fd10_"])

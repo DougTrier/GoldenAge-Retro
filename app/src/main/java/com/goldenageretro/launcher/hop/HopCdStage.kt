@@ -307,7 +307,7 @@ internal fun HopCdPlayerStage(
             val st = currentGetVinylState()
             val livePlaying = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
             val livePaused = !livePlaying && machine.pausedLatched
-            val posSec = if (table.sampleRate > 0) st.position / table.sampleRate else 0.0
+            val posSec = if (table.sampleRate > 0) table.playbackFrame(st) / table.sampleRate else 0.0
             val durSec = if (table.sampleRate > 0 && table.totalFrames > 0) table.totalFrames.toDouble() / table.sampleRate else 0.0
             val lcd = HopCdOptics.formatLcd(
                 lidState = machine.lidState,
@@ -356,6 +356,23 @@ internal fun HopCdPlayerStage(
     }
 }
 
+internal fun stepCdTransport(
+    machine: HopCdMachine,
+    table: HopTurntable,
+    dt: Float,
+    playing: Boolean,
+    st: VinylState,
+): Boolean {
+    val paused = !playing && machine.pausedLatched
+    val progress = if (table.totalFrames > 0) (table.playbackFrame(st) / table.totalFrames).toFloat().coerceIn(0f, 1f) else 0f
+    val moving = machine.step(dt, playing, paused, progress)
+    if (machine.consumeAutoPlayReady() && machine.onTransportButton(HopCdButton.PLAY)) {
+        table.startCleanDigitalPlayback()
+    }
+    for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+    return moving
+}
+
 private suspend fun runCdStepperLoop(
     machine: HopCdMachine,
     table: HopTurntable,
@@ -372,13 +389,7 @@ private suspend fun runCdStepperLoop(
             lastNs = now
             val st = getVinylState()
             val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
-            val paused = !playing && machine.pausedLatched
-            val progress = if (table.totalFrames > 0) (st.position / table.totalFrames).toFloat().coerceIn(0f, 1f) else 0f
-            moving = machine.step(dt, playing, paused, progress)
-            if (machine.consumeAutoPlayReady() && machine.onTransportButton(HopCdButton.PLAY)) {
-                table.startCleanDigitalPlayback()
-            }
-            for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+            moving = stepCdTransport(machine, table, dt, playing, st)
             val nextOverlayState = Triple(machine.isLoadingDisc, machine.lidState, machine.holdLocked)
             if (nextOverlayState != prevOverlayState) {
                 prevOverlayState = nextOverlayState

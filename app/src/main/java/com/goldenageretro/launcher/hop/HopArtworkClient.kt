@@ -76,9 +76,10 @@ internal class HopArtworkClient(
     }
 
     /** Looks up a specific MusicBrainz release by validated UUID (used when local tags contain an MBID). */
-    suspend fun lookupReleaseByMbid(mbid: String): Pair<MbReleaseCandidate?, HopHttpOutcome> {
+    suspend fun lookupReleaseByMbid(mbid: String, includeDiscIds: Boolean = false): Pair<MbReleaseCandidate?, HopHttpOutcome> {
         val valid = HopMediaMetadata.validMbid(mbid) ?: return null to HopHttpOutcome.Rejected("invalid-mbid")
-        val url = "https://musicbrainz.org/ws/2/release/$valid?inc=release-groups+recordings+labels+media&fmt=json"
+        val includes = if (includeDiscIds) "artist-credits+discids+media+release-groups" else "release-groups+recordings+labels+media"
+        val url = "https://musicbrainz.org/ws/2/release/$valid?inc=$includes&fmt=json"
         return when (val res = fetchAllowed(url, isMusicBrainz = true, maxBytes = MAX_JSON_BYTES, expectImage = false)) {
             is HopHttpOutcome.Ok -> {
                 val parsed = HopJson.parseObject(String(res.bytes, Charsets.UTF_8))?.let(HopMusicBrainzMatcher::parseSingleRelease)

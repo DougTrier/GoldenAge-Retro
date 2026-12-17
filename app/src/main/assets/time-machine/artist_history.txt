@@ -1,0 +1,14 @@
+# Goldenage Retro
+# Copyright © 2026 Doug Trier
+# SPDX-License-Identifier: Apache-2.0
+# Artist aliases | milestone year | editorial note | attribution | reference (documentation only)
+Chicago|1967|Seven musicians in Chicago built their band around a horn section. Walter Parazaider, James Pankow and Lee Loughnane played alongside the guitar, bass, keyboards and drums.|Chicago · A Chicago Story|https://chicagotheband.com/a-chicago-story/
+Chicago|1969|The group released Chicago Transit Authority in April. Album-oriented FM stations gave its longer tracks room to breathe. By the end of the year, the band had shortened its name to Chicago.|Chicago · Band history and Hall of Fame essay|https://chicagotheband.com/news/chicago-is-inducted-into-the-rock-roll-hall-of-fame/
+Chicago|1971|A week of concerts at Carnegie Hall in New York became a four-record live set.|Chicago · Hall of Fame essay|https://chicagotheband.com/news/chicago-is-inducted-into-the-rock-roll-hall-of-fame/
+Duran Duran|1978|Nick Rhodes and John Taylor formed Duran Duran in the late seventies. The 1978 lineup paired Rhodes’s synthesizers and rhythm machines with Simon Colley’s bass and clarinet.|Duran Duran · Official timeline|https://duranduran.com/timeline/full-timeline/
+Duran Duran|1980|Simon Le Bon sang alongside Nick Rhodes, John Taylor, Roger Taylor and Andy Taylor. The five musicians combined keyboards with guitar, bass and drums.|Duran Duran · Official timeline|https://duranduran.com/timeline/full-timeline/
+Eagles;The Eagles|1972|The Eagles opened their recording career with a self-titled album. The group brought Southern California country rock to radio with songs including Take It Easy and Witchy Woman.|Eagles · Official album retrospective|https://eagles.com/blogs/news/eagles-their-greatest-hits-1971-1975
+Eagles;The Eagles|1976|Their Greatest Hits gathered songs from the first four studio albums and spent five weeks atop the US album chart.|Eagles · Official album retrospective|https://eagles.com/blogs/news/eagles-their-greatest-hits-1971-1975
+Gary Wright|1968|Gary Wright played in the British blues-rock group Spooky Tooth, which released its first album in 1968.|The Guardian · Gary Wright obituary|https://www.theguardian.com/music/2023/sep/08/gary-wright-obituary
+Gary Wright|1975|On The Dream Weaver, Wright layered organ, electric piano and synthesizers over live drums. He wrote all nine songs on the album.|Rhino · The Dream Weaver|https://www.rhino.com/aod/dream-weaver-gary-wright
+Daryl Hall & John Oates;Daryl Hall and John Oates;Hall & Oates;Hall and Oates|1984|Philadelphia’s music scene brought Daryl Hall and John Oates together. The duo mixed soul and rock with pop, earning a record-setting sales recognition from the RIAA in 1984.|Rock & Roll Hall of Fame · Hall and Oates|https://rockhall.com/inductees/hall-and-oates/

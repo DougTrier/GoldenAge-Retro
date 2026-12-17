@@ -579,13 +579,14 @@ internal class HopArtworkRepository(
             val rawTitle = tagAlbum.ifBlank { fallbackAlbumTitle }
             val rawArtist = tagAlbumArtist.ifBlank { tagArtist.ifBlank { fallbackArtist } }
             val (cleanTitle, cleanArtist, cleanYear) = parseFallbackFolderMeta(rawTitle, rawArtist, tagYear)
+            val label = HopAlbumIdentity.clean(cleanTitle, cleanArtist)
             return HopAlbumQuery(
                 albumKey = albumKey,
-                albumTitle = cleanTitle,
+                albumTitle = label.title,
                 albumArtist = cleanArtist,
                 trackCount = trackCount,
-                discCount = discCount,
-                year = cleanYear,
+                discCount = maxOf(discCount, label.discs),
+                year = cleanYear.ifBlank { label.year },
                 mbReleaseId = mbReleaseId,
                 mbReleaseGroupId = mbReleaseGroupId,
             )

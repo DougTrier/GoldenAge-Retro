@@ -149,6 +149,7 @@ internal class TimeMachineSessionController(
     )
     val favorites get() = favoriteState.catalog
     var activeJourneyTrigger by mutableLongStateOf(0L)
+    var activeMusic by mutableStateOf<com.goldenageretro.launcher.hop.MusicFocus?>(null)
     var activeSpotlightFocus by mutableStateOf<PocketWatchGameFocus?>(null)
     var preferAlmanacOnArrival by mutableStateOf(false)
     var resultsShowingAlmanac by mutableStateOf(true)
@@ -259,6 +260,7 @@ internal class TimeMachineSessionController(
     }
 
     fun startWarp(view: View?, cfg: TimeMachineConfig) {
+        activeMusic = null
         activeSpotlightFocus = null
         preferAlmanacOnArrival = false
         val next = session.engageWarp(easterEggsEnabled = cfg.easterEggsEnabled, today = TemporalDate.today())
@@ -273,6 +275,7 @@ internal class TimeMachineSessionController(
 
     /** Direct Pocket Watch launch from a Game Card straight into that game's release era newspaper. */
     fun startDirectWarp(request: TimeMachineLaunchRequest, view: View?, cfg: TimeMachineConfig) {
+        activeMusic = request.musicFocus
         activeSpotlightFocus = request.spotlightFocus
         preferAlmanacOnArrival = request.openNewspaperImmediately
         val today = TemporalDate.today()
@@ -303,6 +306,7 @@ internal class TimeMachineSessionController(
     }
 
     fun pullReturnLever(view: View?, cfg: TimeMachineConfig) {
+        activeMusic = null
         activeSpotlightFocus = null
         val next = session.engageAutomaticReturn(TemporalDate.today())
         val journey = next.activeJourney ?: return
@@ -365,6 +369,7 @@ internal class TimeMachineSessionController(
     fun recoverAnomalyToPresent(view: View?, cfg: TimeMachineConfig) {
         if (session.phase != TemporalPhase.TEMPORAL_ANOMALY) return
         val j = session.activeJourney ?: return
+        activeMusic = null
         activeSpotlightFocus = null
         activeQueryJob?.cancel()
         activeQueryJob = null
@@ -505,6 +510,8 @@ internal fun TimeMachineDiscoverDialog(
     onSwitchToClassic: () -> Unit,
     onClose: () -> Unit,
 ) {
+    val backToHop = LocalReturnToHop.current
+    val exit = backToHop ?: onClose
     val context = LocalContext.current.applicationContext
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -624,7 +631,7 @@ internal fun TimeMachineDiscoverDialog(
             eras = emptyList(),
             onSelectEra = {},
             onAllPlatforms = { ctrl.selectedPlatform = null },
-            onClose = onClose,
+            onClose = exit,
             timeMachinePanel = if (hasSecondary) {
                 { mod ->
                     // Read live settings & reduced-motion inside lower console so toggles apply immediately.
@@ -636,7 +643,7 @@ internal fun TimeMachineDiscoverDialog(
                         cfg = liveCfg,
                         reducedMotion = liveReduced,
                         compact = false,
-                        onClose = onClose,
+                        onClose = exit,
                         modifier = mod,
                     )
                 }
@@ -646,7 +653,7 @@ internal fun TimeMachineDiscoverDialog(
     DisposableEffect(deckBus) { onDispose { deckBus?.discover = null } }
 
     Dialog(
-        onDismissRequest = onClose,
+        onDismissRequest = exit,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         val dialogView = LocalView.current
@@ -660,11 +667,13 @@ internal fun TimeMachineDiscoverDialog(
         }
         RegisterLocalCompanionInput()
         LibraryDialogInput()
+        com.goldenageretro.launcher.hop.HopDialogPlayer()
         BackHandler {
             when {
                 ctrl.settingsOpen -> ctrl.settingsOpen = false
                 ctrl.session.isInFlight -> ctrl.abortWarp(view, cfg)
                 ctrl.session.phase == TemporalPhase.TEMPORAL_ANOMALY -> ctrl.recoverAnomalyToPresent(view, cfg)
+                backToHop != null -> backToHop()
                 ctrl.session.phase == TemporalPhase.DESTINATION_RESULTS && !hasSecondary -> ctrl.session = ctrl.session.openCockpit()
                 else -> onClose()
             }
@@ -678,7 +687,8 @@ internal fun TimeMachineDiscoverDialog(
             hasSecondary = hasSecondary,
             secondaryDisplayAvailable = secondaryDisplayAvailable,
             onSwitchToClassic = onSwitchToClassic,
-            onClose = onClose,
+            onGameSent = onClose,
+            onClose = exit,
         )
     }
 }
@@ -781,6 +791,7 @@ private fun TimeMachineEffects(
 
 @Composable
 private fun TimeMachineDialogBody(
+    onGameSent: () -> Unit,
     theme: Theme,
     ctrl: TimeMachineSessionController,
     view: View,
@@ -830,7 +841,7 @@ private fun TimeMachineDialogBody(
                 clockSec = ctrl.clockSec,
                 reducedMotion = reducedMotion,
                 soundEnabled = cfg.warpAudio || cfg.mechanicalSounds,
-                soundVolume = cfg.soundVolume,
+                soundVolume = com.goldenageretro.launcher.hop.HopHandoff.warpVolume(cfg.soundVolume),
                 onReturnNow = { ctrl.recoverAnomalyToPresent(view, cfg) },
             )
             ctrl.session.isInFlight -> BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -873,7 +884,7 @@ private fun TimeMachineDialogBody(
             }
             ctrl.session.phase == TemporalPhase.DESTINATION_RESULTS -> TimeMachineResultsView(
                 theme = theme, ctrl = ctrl, cfg = cfg, hasSecondary = hasSecondary,
-                onPullReturn = { ctrl.pullReturnLever(view, cfg) }, onClose = onClose,
+                onPullReturn = { ctrl.pullReturnLever(view, cfg) }, onClose = onClose, onGameSent = onGameSent,
             )
             hasSecondary -> Box(Modifier.fillMaxSize()) {
                 TimeMachineWindshield(ctrl.session, 0f, ctrl.clockSec, reducedMotion, cfg.reducedFlashing, null, null)
@@ -1189,6 +1200,7 @@ private suspend fun loadGameEvidenceAndConflicts(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TimeMachineResultsView(
+    onGameSent: () -> Unit,
     theme: Theme,
     ctrl: TimeMachineSessionController,
     cfg: TimeMachineConfig,
@@ -1219,13 +1231,9 @@ private fun TimeMachineResultsView(
         }
     }
     val arrivedYear = ctrl.session.currentOrigin.year
-    val committedPrecision = ctrl.session.originPrecision
+    val issue = NewspaperIssueDate(ctrl.session.currentOrigin, ctrl.session.originPrecision)
     val committedPlatform = result?.platformFilter ?: ctrl.committedPlatform
-    val arrivedMonth: Int? =
-        if (committedPrecision == TemporalPrecision.MONTH || committedPrecision == TemporalPrecision.DAY) {
-            ctrl.session.currentOrigin.month
-        } else null
-    val destLabel = ctrl.session.currentOrigin.format(committedPrecision)
+    val destLabel = issue.dateline
     var almanac by remember(arrivedYear) { mutableStateOf<YearInReview?>(null) }
     LaunchedEffect(arrivedYear) {
         almanac = withContext(Dispatchers.IO) { TimeMachineAlmanac.forYear(context, arrivedYear) }
@@ -1256,7 +1264,7 @@ private fun TimeMachineResultsView(
             try {
                 val target = LaunchTarget(local.gameId.toString(), platform)
                 when (val outcome = launcher.launch(target, RETURN_LIBRARY, null)) {
-                    is LaunchOutcome.Sent -> { pendingPick = null; onClose() }
+                    is LaunchOutcome.Sent -> { pendingPick = null; onGameSent() }
                     is LaunchOutcome.NeedsChoice ->
                         pendingPick = PendingTimeMachineEmulatorPick(local, platform, outcome.choices)
                     else -> gameNotice = launchMessage(resources, outcome, SearchLibrary.systemName(platform))
@@ -1279,7 +1287,7 @@ private fun TimeMachineResultsView(
             try {
                 runTimeMachineEmulatorConfirm(
                     launcher = launcher, pick = pick, option = option, choiceScope = choiceScope, resources = resources,
-                    onSent = { pendingPick = null; onClose() },
+                    onSent = { pendingPick = null; onGameSent() },
                     onNeedsChoice = { pendingPick = pick.copy(choices = it) },
                     onError = { pendingPick = null; gameNotice = it },
                 )
@@ -1341,8 +1349,7 @@ private fun TimeMachineResultsView(
                 collapsedChrome = collapsedChrome,
                 activeAlmanac = activeAlmanac,
                 arrivedYear = arrivedYear,
-                arrivedMonth = arrivedMonth,
-                destLabel = destLabel,
+                issue = issue,
                 items = items,
                 committedPlatform = committedPlatform,
                 onlineStatus = result?.onlineMonthlyStatus ?: OnlineFetchStatus.NOT_REQUESTED,
@@ -1406,8 +1413,7 @@ private fun TimeMachineResultsContent(
     collapsedChrome: Boolean,
     activeAlmanac: YearInReview,
     arrivedYear: Int,
-    arrivedMonth: Int?,
-    destLabel: String,
+    issue: NewspaperIssueDate,
     items: List<TemporalGameMatch>,
     committedPlatform: String?,
     onlineStatus: OnlineFetchStatus,
@@ -1421,6 +1427,7 @@ private fun TimeMachineResultsContent(
     onPlayLocalGame: (LibraryGamePreview) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val destLabel = issue.dateline
     val fetchPlatform: (String) -> Unit = { p ->
         ctrl.fetchPlatform(p, cfg.newspaperOnlineEnrichment, cfg.newspaperCacheLimitMb)
     }
@@ -1433,8 +1440,7 @@ private fun TimeMachineResultsContent(
         }
         TimeMachineYearInReviewPanel(
             almanac = activeAlmanac,
-            arrivedMonth = arrivedMonth,
-            destLabel = destLabel,
+            issue = issue,
             items = items,
             isLoadingGames = isLoadingGames,
             favorites = ctrl.favorites,
@@ -1455,6 +1461,7 @@ private fun TimeMachineResultsContent(
             onPlayLocalGame = onPlayLocalGame,
             onToggleCatalogFavorite = ctrl::toggleFavorite,
             onToggleLibraryFavorite = ctrl::toggleLibraryFavorite,
+            musicFocus = ctrl.activeMusic,
             spotlightFocus = syncedFocus,
             modifier = modifier,
         )
@@ -1645,7 +1652,8 @@ private fun TimeMachineResultsHeader(
             }
             CockpitActionChip("PRESENT", stringResource(R.string.tm_a11y_return), TimeMachinePalette.BrassBright, onPullReturn)
             CockpitActionChip("SETTINGS", stringResource(R.string.tm_a11y_settings), TimeMachinePalette.BrassMid, onOpenSettings)
-            CockpitActionChip("EXIT", stringResource(R.string.tm_a11y_exit), TimeMachinePalette.WarpRed, onClose)
+            if (LocalReturnToHop.current != null) HopReturnChip(onClose)
+            else CockpitActionChip("EXIT", stringResource(R.string.tm_a11y_exit), TimeMachinePalette.WarpRed, onClose)
         }
         if (wide) {
             Row(

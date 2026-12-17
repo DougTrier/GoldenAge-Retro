@@ -1,0 +1,6 @@
+# Goldenage Retro
+# Copyright © 2026 Doug Trier
+# SPDX-License-Identifier: Apache-2.0
+# Android package | release precision | corroborating public references (offline attribution only)
+com.gameloft.android.ANMP.GloftA8HM|2013-08-22|https://gamefaqs.gamespot.com/android/728952-asphalt-8-airborne/data|https://www.phonearena.com/news/Asphalt-8-Airborne-now-live-on-Android-and-iOS_id46660
+com.chucklefish.stardewvalley|2019-03|https://www.stardewvalley.net/stardew-valley-now-available-on-android/|https://gamefaqs.gamespot.com/switch/202241-stardew-valley/data

@@ -1,0 +1,8 @@
+# Goldenage Retro
+# Copyright © 2026 Doug Trier
+# SPDX-License-Identifier: Apache-2.0
+# Credits|album|abbreviated labels|release date|tracks per disc|track checks|format|credit|MusicBrainz release ID|source
+Chicago|The Best of Chicago: 40th Anniversary Edition|The Best of;The Best of Chicago|2007-10-02|15+15|Questions 67 & 68;25 or 6 to 4;Does Anybody Really Know What Time It Is;If You Leave Me Now;Love Will Come Back|2 CDs|Chicago · Rhino|f26ee315-c6b6-4518-9ac9-a90d6a9712bd|https://chicagotheband.com/js_albums/the-best-of-chicago-40th-anniversary-edition/
+Duran Duran|Decade||1989|14|Rio;Girls on Film;The Reflex;Hungry Like the Wolf||MusicBrainz||https://musicbrainz.org/release-group/fc7f8767-f83c-386c-955d-9998b4203ea6
+Eagles;The Eagles|The Complete Greatest Hits||2003|17+16|Take It Easy;Witchy Woman;Hotel California;Desperado||MusicBrainz||https://musicbrainz.org/artist/f46bd570-5768-462e-b84c-c7c993bbf47e
+Gary Wright|The Dream Weaver||1975|9|Dream Weaver;Love Is Alive;Let It Out||Rhino||https://www.rhino.com/aod/dream-weaver-gary-wright

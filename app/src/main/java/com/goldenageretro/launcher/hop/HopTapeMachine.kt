@@ -223,6 +223,7 @@ internal class HopTapeMachine {
     private var loadSeatedSoundFired: Boolean = false
     private var pendingAutoPlay: Boolean = false
     private var autoPlayReady: Boolean = false
+    val wantsPlayback: Boolean get() = pendingAutoPlay || autoPlayReady
 
     fun consumeAutoPlayReady(): Boolean {
         if (!autoPlayReady) return false

@@ -160,8 +160,12 @@ internal class InstalledApps(context: Context, private val calls: AppsNativeCall
      * (INV-620); a refusal there goes once more with none.
      */
     private fun startOnCompanion(service: android.content.pm.LauncherApps, entry: AppEntry) {
-        val options = if (GameApps.isGame(app, entry)) com.goldenageretro.launcher.CompanionLaunches.gameOptions(app, entry.component)
-            else com.goldenageretro.launcher.CompanionLaunches.appOptions(app, entry.component)
+        val options = if (GameApps.isGame(app, entry)) {
+            com.goldenageretro.launcher.hop.HopHandoff.beforeGame()
+            com.goldenageretro.launcher.CompanionLaunches.gameOptions(app, entry.component)
+        } else {
+            com.goldenageretro.launcher.CompanionLaunches.appOptions(app, entry.component)
+        }
         try {
             service.startMainActivity(entry.component, entry.user, null, options)
         } catch (refused: SecurityException) {

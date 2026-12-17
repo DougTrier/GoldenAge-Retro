@@ -114,11 +114,11 @@ internal class HopMediaSessionTracker(
  */
 internal class HopMediaSession(
     context: Context,
-    private val onPlay: () -> Unit,
-    private val onPause: () -> Unit,
-    private val onStop: () -> Unit,
-    private val onNext: () -> Unit,
-    private val onPrevious: () -> Unit,
+    val onPlay: () -> Unit,
+    val onPause: () -> Unit,
+    val onStop: () -> Unit,
+    val onNext: () -> Unit,
+    val onPrevious: () -> Unit,
 ) : AutoCloseable {
     private val session = MediaSession(context.applicationContext, "GoldenAgeHop").apply {
         setCallback(

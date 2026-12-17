@@ -106,11 +106,45 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun HopPanel(
-    theme: com.goldenageretro.theme.Theme? = null,
-    initialTrack: HopTrack? = null,
-    initialDeckMode: HopDeckMode? = null,
+    theme: com.goldenageretro.theme.Theme?,
+    initialTrack: HopTrack?,
+    initialDeckMode: HopDeckMode?,
+    player: HopPlayer,
+    visible: Boolean,
     onClose: () -> Unit,
 ) {
+    val context = LocalContext.current.applicationContext
+    var art by remember { mutableStateOf<HopArt?>(null) }
+    var missing by remember { mutableStateOf(false) }
+    LaunchedEffect(visible) {
+        if (visible) {
+            val loaded = HopSprites.load(context)
+            if (loaded != null) art = loaded
+            missing = loaded == null
+        } else {
+            // Keep the engine and manifest. Decorative textures belong to the full-screen window.
+            art = art?.let { HopArt(it.manifest, emptyMap()) }
+            HopSprites.evictAll()
+            HopLowAngleStage.clearCaches()
+            HopVuPlateCache.clear()
+            HopOverheadDeckCache.clear()
+            HopButtonSprites.clear()
+            CrateArtCache.clear()
+        }
+    }
+    val loaded = art
+    if (loaded != null) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalHopVoiceTheme provides theme) {
+            HopStage(loaded, LocalView.current, theme, initialTrack, initialDeckMode, player, visible, onClose)
+        }
+    }
+    if (visible && loaded?.sprite("deck.webp") == null) {
+        HopWindow(onClose) { if (missing) HopMissing() }
+    }
+}
+
+@Composable
+private fun HopWindow(onClose: () -> Unit, content: @Composable (View) -> Unit) {
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -126,21 +160,7 @@ internal fun HopPanel(
         }
         RegisterLocalCompanionInput()
         BackHandler(onBack = onClose)
-        val context = LocalContext.current
-        var art by remember { mutableStateOf<HopArt?>(null) }
-        var missing by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) {
-            art = HopSprites.load(context.applicationContext)
-            missing = art == null
-        }
-        Box(Modifier.fillMaxSize().background(Color(0xFF0C0A08))) {
-            val loaded = art
-            if (loaded != null) {
-                androidx.compose.runtime.CompositionLocalProvider(LocalHopVoiceTheme provides theme) {
-                    HopStage(loaded, view, theme, initialTrack, initialDeckMode, onClose)
-                }
-            } else if (missing) HopMissing()
-        }
+        Box(Modifier.fillMaxSize().background(Color(0xFF0C0A08))) { content(view) }
     }
 }
 
@@ -557,6 +577,27 @@ private fun bindTableSideCallbacks(
     }
 }
 
+private fun finishHiddenTapeFlip(table: HopTurntable, crate: CrateState, load: (Int) -> Unit) {
+    val pos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
+    val album = pos.album
+    if (album != null && table.record?.isSideB != (table.tapeMachine.activeSide == HopTapeSide.SIDE_B)) {
+        val side = if (table.tapeMachine.activeSide == HopTapeSide.SIDE_B) album.sideB else album.sideA
+        val idx = crate.tracks.indexOfFirst { it.uri == side.firstOrNull()?.uri }
+        if (idx >= 0) load(idx)
+    }
+}
+
+private fun stepPlayer(table: HopTurntable, crate: CrateState, by: Int, play: (Int) -> Unit) {
+    if (crate.tracks.isEmpty()) return
+    val pos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
+    if (table.settings.deckMode == HopDeckMode.CD) {
+        val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(pos.album, crate.tracks, table.record?.track, by)
+        if (idx >= 0) play(idx) else if (by > 0) table.stopAndResetDigital()
+    } else {
+        play(Math.floorMod(crate.index + by, crate.tracks.size))
+    }
+}
+
 @Composable
 private fun HopStage(
     art: HopArt,
@@ -564,6 +605,8 @@ private fun HopStage(
     theme: com.goldenageretro.theme.Theme? = null,
     initialTrack: HopTrack?,
     initialDeckMode: HopDeckMode? = null,
+    player: HopPlayer,
+    visible: Boolean,
     onClose: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -572,7 +615,7 @@ private fun HopStage(
     val deckBus = LocalThorDeckBus.current
     val words = rememberWords()
     val measurer = rememberTextMeasurer(cacheSize = 64)
-    val table = remember(art) {
+    val table = remember(player) {
         HopTurntable(context, art.manifest) { feel -> HapticFeedbackEngine.emit(view, context, cueFor(feel)) }
     }
     val crate = rememberSaveable(saver = Saver<CrateState, ByteArray>(
@@ -596,7 +639,7 @@ private fun HopStage(
 
     fun put(index: Int, play: Boolean, fromUser: Boolean = true) = loadTrackIntoTurntable(context, scope, crate, table, index, play, fromUser = fromUser)
     fun putTrack(track: HopTrack, play: Boolean) = loadTrackIntoTurntable(context, scope, crate, table, track, play, fromUser = true)
-    LaunchedEffect(table) {
+    if (visible) LaunchedEffect(table) {
         HopArtworkRepository.shared(context).version.collectLatest {
             val current = table.record?.track ?: return@collectLatest
             val album = crate.albums.firstOrNull { a -> a.tracks.any { it.matchesTrack(current) } }
@@ -617,17 +660,7 @@ private fun HopStage(
             }
         }
     }
-    fun step(by: Int) {
-        if (crate.tracks.isEmpty()) picker.launch(HopCrate.pickerStart(context)) else {
-            if (table.settings.deckMode == HopDeckMode.CD) {
-                val pos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
-                val nextIdx = HopDiscQueue.stepGlobalIndexWithinAlbum(pos.album, crate.tracks, table.record?.track, by)
-                if (nextIdx >= 0) put(nextIdx, play = true) else if (by > 0) table.stopAndResetDigital()
-            } else {
-                put(Math.floorMod(crate.index + by, crate.tracks.size), play = true)
-            }
-        }
-    }
+    fun step(by: Int) = stepPlayer(table, crate, by) { put(it, play = true) }
     val press: (HopControl) -> Unit = { control ->
         dispatchHopControl(
             control = control,
@@ -640,8 +673,10 @@ private fun HopStage(
     val currentPress by rememberUpdatedState(press)
 
     val mediaSession = rememberHopMediaSession(context, table) { step(it) }
-    BindHopNetworkAndDownloadEffects(context, table, crate, netManager, downloader)
-    BindHopInitialCrateEffect(
+    BindHopPlayer(player, table, mediaSession, visible)
+    BindMusicWatch(player, table, crate.albums, visible)
+    BindHopNetworkAndDownloadEffects(context, table, crate, netManager, downloader, visible)
+    if (visible) BindHopInitialCrateEffect(
         context = context,
         scope = scope,
         table = table,
@@ -653,14 +688,14 @@ private fun HopStage(
         onPut = { idx, play, fromUser -> put(idx, play, fromUser) },
         onOpenFolder = { folder, play, target -> open(folder, play, target) },
     )
-    HopLifecycle(context, table, mediaSession, stick, view)
+    HopLifecycle(context, table, mediaSession)
     val dualScreen = rememberDualScreenHopActive(deckBus)
     var playerOnTopScreen by remember { mutableStateOf(true) }
     var searchWords by remember { mutableStateOf<String?>(null) }
     val openSearch = { if (!networkDialogOpen && searchWords == null) searchWords = "" }
     val openNetwork = { if (theme != null && searchWords == null) networkDialogOpen = true }
     BindHopDualDeck(
-        deckBus = deckBus.takeIf { dualScreen && !networkDialogOpen && searchWords == null },
+        deckBus = deckBus.takeIf { visible && dualScreen && !networkDialogOpen && searchWords == null && player.watch == null },
         onSearch = openSearch,
         art = art,
         table = table,
@@ -677,81 +712,87 @@ private fun HopStage(
         onSwapScreens = { playerOnTopScreen = !playerOnTopScreen },
     )
 
-    BackHandler(enabled = crateDrawerOpen) { crateDrawerOpen = false }
-    HopFrameLoop(table, stick, mediaSession, reduced, latest) { now, st ->
+    HopFrameLoop(table, stick, mediaSession, reduced, latest, visible, onTapeFlip = {
+        finishHiddenTapeFlip(table, crate) { put(it, play = false) }
+    }) { now, st ->
         liveVinylState.value = st
         tickState.longValue = now
     }
 
-    val keyModifier = Modifier.fillMaxSize()
-        .focusRequester(focusRequester)
-        .hopDeckKeyControls(
-            art = art,
-            view = view,
-            table = table,
-            crate = crate,
-            dualScreen = dualScreen,
-            getFocus = { focus },
-            isFocusVisible = { showFocus },
-            onFocusMoved = { focus = it; showFocus = true },
-            onPress = { press(it) },
-            onStep = { step(it) },
-            onSelectTrack = { idx -> put(idx, play = true) },
-            onFlipSide = { flipActiveSideInPlace(crate, table) { idx -> put(idx, play = false) } },
-        )
-        .focusable()
+    if (!visible || art.sprite("deck.webp") == null) return
+    HopWindow(onClose) { view ->
+        HopMotionInput(view, stick)
+        BackHandler(enabled = crateDrawerOpen) { crateDrawerOpen = false }
+        val keyModifier = Modifier.fillMaxSize()
+            .focusRequester(focusRequester)
+            .hopDeckKeyControls(
+                art = art,
+                view = view,
+                table = table,
+                crate = crate,
+                dualScreen = dualScreen,
+                getFocus = { focus },
+                isFocusVisible = { showFocus },
+                onFocusMoved = { focus = it; showFocus = true },
+                onPress = { press(it) },
+                onStep = { step(it) },
+                onSelectTrack = { idx -> put(idx, play = true) },
+                onFlipSide = { flipActiveSideInPlace(crate, table) { idx -> put(idx, play = false) } },
+            )
+            .focusable()
 
-    Box(keyModifier) {
-        if (dualScreen) {
-            HopDualPrimaryContent(
-                onSearch = openSearch,
-                art = art,
-                table = table,
-                crate = crate,
-                words = words,
-                getVinylState = { liveVinylState.value },
-                getTick = { tickState.longValue },
-                focus = focus.takeIf { showFocus },
-                playerOnTopScreen = playerOnTopScreen,
-                onDeckControl = currentPress,
-                onSelectTrack = { idx -> put(idx, play = true) },
-                onPlayTrack = { tr, play -> putTrack(tr, play) },
-                onStepTrack = { step(it) },
-                onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
-                onOpenNetwork = openNetwork,
-                onClose = onClose,
-                onSwapScreens = { playerOnTopScreen = !playerOnTopScreen },
+        Box(keyModifier) {
+            if (dualScreen) {
+                HopDualPrimaryContent(
+                    onSearch = openSearch,
+                    art = art,
+                    table = table,
+                    crate = crate,
+                    words = words,
+                    getVinylState = { liveVinylState.value },
+                    getTick = { tickState.longValue },
+                    focus = focus.takeIf { showFocus },
+                    playerOnTopScreen = playerOnTopScreen,
+                    onDeckControl = currentPress,
+                    onSelectTrack = { idx -> put(idx, play = true) },
+                    onPlayTrack = { tr, play -> putTrack(tr, play) },
+                    onStepTrack = { step(it) },
+                    onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
+                    onOpenNetwork = openNetwork,
+                    onClose = onClose,
+                    onSwapScreens = { playerOnTopScreen = !playerOnTopScreen },
+                )
+            } else {
+                HopSingleScreenStage(
+                    art = art,
+                    table = table,
+                    crate = crate,
+                    words = words,
+                    measurer = measurer,
+                    getVinylState = { liveVinylState.value },
+                    getTick = { tickState.longValue },
+                    focus = focus.takeIf { showFocus },
+                    crateDrawerOpen = crateDrawerOpen,
+                    onControlFocus = { focus = it; showFocus = false },
+                    onPress = currentPress,
+                    onSelectTrack = { idx -> put(idx, play = true) },
+                    onPlayTrack = { tr, play -> putTrack(tr, play) },
+                    onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
+                    onOpenNetwork = openNetwork,
+                    onDismissCrate = { crateDrawerOpen = false },
+                    onSearch = openSearch,
+                    onClose = onClose,
+                )
+            }
+            HopPlayerVoice(
+                table, crate, netManager, networkDialogOpen, crateDrawerOpen,
+                query = searchWords, onQuery = { searchWords = it },
+                onFlip = { flipActiveSideInPlace(crate, table) { put(it, play = false) } },
+                onPlay = { track -> crateDrawerOpen = false; putTrack(track, true) },
             )
-        } else {
-            HopSingleScreenStage(
-                art = art,
-                table = table,
-                crate = crate,
-                words = words,
-                measurer = measurer,
-                getVinylState = { liveVinylState.value },
-                getTick = { tickState.longValue },
-                focus = focus.takeIf { showFocus },
-                crateDrawerOpen = crateDrawerOpen,
-                onControlFocus = { focus = it; showFocus = false },
-                onPress = currentPress,
-                onSelectTrack = { idx -> put(idx, play = true) },
-                onPlayTrack = { tr, play -> putTrack(tr, play) },
-                onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
-                onOpenNetwork = openNetwork,
-                onDismissCrate = { crateDrawerOpen = false },
-                onSearch = openSearch,
-                onClose = onClose,
-            )
-        }
-        HopPlayerVoice(
-            table, crate, netManager, networkDialogOpen, crateDrawerOpen,
-            query = searchWords, onQuery = { searchWords = it },
-            onFlip = { flipActiveSideInPlace(crate, table) { put(it, play = false) } },
-            onPlay = { track -> crateDrawerOpen = false; putTrack(track, true) },
-        )
-        if (networkDialogOpen && theme != null) {
-            HopNetworkLibraryDialog(theme = theme, onClose = { networkDialogOpen = false })
+            if (networkDialogOpen && theme != null) {
+                HopNetworkLibraryDialog(theme = theme, onClose = { networkDialogOpen = false })
+            }
         }
     }
 }
@@ -797,6 +838,10 @@ private fun BindHopInitialCrateEffect(
     onOpenFolder: (Uri, Boolean, HopTrack?) -> Unit,
 ) {
     LaunchedEffect(table, initialTrack, initialDeckMode) {
+        if (initialTrack == null && table.record != null && crate.tracks.isNotEmpty()) {
+            runCatching { focusRequester.requestFocus() }
+            return@LaunchedEffect
+        }
         crate.pinnedTrack = initialTrack
         crate.targetApplied = false
         crate.userSelectedTrack = false
@@ -841,12 +886,21 @@ private fun BindHopNetworkAndDownloadEffects(
     crate: CrateState,
     netManager: HopNetworkLibraryManager,
     downloader: HopNetworkDownloader,
+    visible: Boolean,
 ) {
     LaunchedEffect(table.motor) {
         netManager.setPlaybackPriority(table.motor)
         HopArtworkRepository.shared(context).playbackPriority(table.motor)
         downloader.playbackPriorityActive = table.motor
     }
+    DisposableEffect(netManager, downloader, table) {
+        onDispose {
+            netManager.setPlaybackPriority(false)
+            downloader.playbackPriorityActive = false
+            HopArtworkRepository.shared(context).playbackPriority(false)
+        }
+    }
+    if (!visible) return
     LaunchedEffect(netManager, downloader) {
         launch {
             netManager.indexVersionFlow.collect {
@@ -888,11 +942,10 @@ private fun BindHopNetworkAndDownloadEffects(
             crate.openFolderJob?.cancel()
             crate.describeJob?.cancel()
             crate.sideDurationJob?.cancel()
-            netManager.setPlaybackPriority(false)
-            downloader.playbackPriorityActive = false
+            crate.scanning = false
             netManager.cancelAllScans()
             downloader.cancelDownloads()
-            HopArtworkRepository.shared(context).apply { cancelAllInFlight(); playbackPriority(false) }
+            HopArtworkRepository.shared(context).cancelAllInFlight()
         }
     }
 }
@@ -1238,7 +1291,7 @@ private fun HopDualPrimaryContent(
             while (true) {
                 val st = table.engine.state()
                 val sr = table.sampleRate
-                val sec = if (sr > 0) (st.position / sr).toInt() else 0
+                val sec = if (sr > 0) (table.playbackFrame(st) / sr).toInt() else 0
                 val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
                 if (sec != lastSec || playing != lastPlaying) {
                     lastSec = sec
@@ -1289,9 +1342,12 @@ private fun HopFrameLoop(
     mediaSession: HopMediaSession,
     reduced: Boolean,
     latest: Array<VinylState?>,
+    visible: Boolean,
+    onTapeFlip: () -> Unit,
     onFrame: (Long, VinylState) -> Unit,
 ) {
-    LaunchedEffect(table, reduced) {
+    LaunchedEffect(table, reduced, visible) {
+        var transportMoving = false
         var lastRendered = 0L
         while (true) {
             withFrameNanos { now ->
@@ -1303,14 +1359,22 @@ private fun HopFrameLoop(
                 val workStartNs = System.nanoTime()
                 val dtSec = if (lastRendered == 0L) 1f / 60f else (elapsedNs / 1e9f).coerceIn(0f, 0.1f)
                 val state = table.frame(now, reduced)
-                if (table.settings.deckMode == HopDeckMode.VINYL) {
-                    jog(table, stick, state, dtSec.coerceIn(0f, 0.05f))
+                val dt = dtSec.coerceIn(0f, 0.05f)
+                if (!visible) {
+                    val playing = table.motor && state.rate > 0.05 && table.armMode == ArmMode.DOWN
+                    transportMoving = when (table.settings.deckMode) {
+                        HopDeckMode.CD -> stepCdTransport(table.cdMachine, table, dt, playing, state)
+                        HopDeckMode.TAPE -> stepTapeTransport(table.tapeMachine, table, dt, playing, state, onTapeFlip)
+                        HopDeckMode.VINYL -> false
+                    }
+                } else if (table.settings.deckMode == HopDeckMode.VINYL) {
+                    jog(table, stick, state, dt)
                 }
                 val wasFirst = lastRendered == 0L
                 lastRendered = now
                 latest[0] = state
-                onFrame(now, state)
-                if (!wasFirst) {
+                if (visible) onFrame(now, state)
+                if (!wasFirst && visible) {
                     val workMs = (System.nanoTime() - workStartNs) / 1_000_000f
                     val droppedVsync = elapsedNs > (profile.frameIntervalNs * 1.15).toLong()
                     val sampleMs = maxOf(workMs, if (droppedVsync) elapsedNs / 1_000_000f else 6f)
@@ -1318,7 +1382,7 @@ private fun HopFrameLoop(
                 }
                 val rec = table.record
                 if (rec != null && table.sampleRate > 0) {
-                    val posMs = (state.position / table.sampleRate * 1000.0).toLong()
+                    val posMs = (table.playbackFrame(state) / table.sampleRate * 1000.0).toLong()
                     val durMs = (table.totalFrames.toDouble() / table.sampleRate * 1000.0).toLong()
                     val isPlaying = table.armMode == ArmMode.DOWN && table.motor
                     val speed = if (isPlaying) {
@@ -1342,8 +1406,9 @@ private fun HopFrameLoop(
             val state = latest[0]
             val armSettled = (table.armMode == ArmMode.REST && table.lift <= 0f) ||
                 (table.armMode == ArmMode.CUED && table.lift >= 1f)
-            val still = !table.motor && state != null && state.rate == 0.0 && !state.touching &&
+            val still = !transportMoving && !table.playbackRequested && state != null && state.rate == 0.0 && !state.touching &&
                 armSettled && table.arrival >= 1f && table.flipProgress >= 1f && !table.unloading && stick.x == 0f
+            if (!visible && !still) delay(38L)
             if (still) {
                 lastRendered = 0L
                 delay(IDLE_POLL_MILLIS)
@@ -1395,6 +1460,7 @@ private fun HopDeckHeader(
             CratePill("Network", active = false, onClick = onNetwork)
             CratePill(browseLabel, drawerOpen, onClick = onBrowse)
         }
+        if (table.record != null) PocketWatchButton { table.onPocketWatch?.invoke() }
         CratePill(stringResource(R.string.hop_search_shortcut), active = false, onClick = onSearch)
         CratePill(stringResource(R.string.hop_games), active = false, onClick = onGames)
     }
@@ -1718,12 +1784,28 @@ private fun BindHopDualDeck(
 }
 
 @Composable
+private fun HopMotionInput(view: View, stick: StickState) {
+    DisposableEffect(view, stick) {
+        view.setOnGenericMotionListener { _, event ->
+            val pad = event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK ||
+                event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
+            if (!pad || event.action != MotionEvent.ACTION_MOVE) return@setOnGenericMotionListener false
+            val raw = event.getAxisValue(MotionEvent.AXIS_X)
+            stick.x = if (abs(raw) <= STICK_DEADZONE) 0f else raw
+            stick.x != 0f
+        }
+        onDispose {
+            stick.x = 0f
+            view.setOnGenericMotionListener(null)
+        }
+    }
+}
+
+@Composable
 private fun HopLifecycle(
     context: android.content.Context,
     table: HopTurntable,
     mediaSession: HopMediaSession,
-    stick: StickState,
-    view: View,
 ) {
     val owner = LocalLifecycleOwner.current
     DisposableEffect(table, owner) {
@@ -1739,17 +1821,8 @@ private fun HopLifecycle(
             }
         }
         owner.lifecycle.addObserver(observer)
-        view.setOnGenericMotionListener { _, event ->
-            val pad = event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK ||
-                event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD
-            if (!pad || event.action != MotionEvent.ACTION_MOVE) return@setOnGenericMotionListener false
-            val raw = event.getAxisValue(MotionEvent.AXIS_X)
-            stick.x = if (abs(raw) <= STICK_DEADZONE) 0f else raw
-            stick.x != 0f
-        }
         onDispose {
             owner.lifecycle.removeObserver(observer)
-            view.setOnGenericMotionListener(null)
             HapticFeedbackEngine.cancelPending()
             HopLowAngleStage.clearCaches()
             HopVuPlateCache.clear()

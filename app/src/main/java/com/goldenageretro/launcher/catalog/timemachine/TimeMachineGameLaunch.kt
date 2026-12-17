@@ -39,6 +39,7 @@ internal data class TimeMachineLaunchRequest(
     val requestId: Long = System.nanoTime(),
     val targetDay: Int? = null,
     val spotlightFocus: PocketWatchGameFocus? = null,
+    val musicFocus: com.goldenageretro.launcher.hop.MusicFocus? = null,
 )
 
 /** Pure resolved destination coordinates for a game's historical era lookup. */
@@ -101,6 +102,9 @@ internal fun resolveGameHistoricalTarget(
         return ResolvedHistoricalTarget(year = titleYear, month = null, hasExactMonth = false)
     }
 
+    if (platformId.isNullOrBlank() || platformId == "android") {
+        return ResolvedHistoricalTarget(TemporalDate.today().year, null, hasExactMonth = false, isEraEstimate = true)
+    }
     val (eraYear, eraMonth) = platformEraFallback(platformId)
     return ResolvedHistoricalTarget(year = eraYear, month = eraMonth, hasExactMonth = false, isEraEstimate = true)
 }
@@ -152,6 +156,30 @@ internal fun platformEraFallback(platformId: String?): Pair<Int, Int> {
     }
 }
 
+/** Look up Android editions locally by the selected package, never by a fuzzy app title or install time. */
+internal fun androidReleaseDate(packageName: String, records: Sequence<String>): String? {
+    val matches = records.filter { it.substringBefore('|') == packageName }.toList()
+    val fields = matches.singleOrNull()?.split('|') ?: return null
+    if (packageName.isBlank() || fields.size != 4 || !fields.drop(2).all { it.startsWith("https://") }) return null
+    val date = fields[1]
+    return date.takeIf {
+        it.matches(Regex("[0-9]{4}-[0-9]{2}(-[0-9]{2})?")) &&
+            parseHistoricalYear(it) != null && parseHistoricalMonth(it) != null &&
+            (it.length == 7 || parseAtomicHistoricalDate(it) != null)
+    }
+}
+
+private suspend fun localAndroidRelease(context: Context, game: LibraryGamePreview): String? {
+    val locator = com.goldenageretro.launcher.apps.resolveAndroidGameLocator(context, game) ?: return null
+    return try {
+        context.assets.open("time-machine/android_releases.txt").bufferedReader().useLines {
+            androidReleaseDate(locator.packageName, it)
+        }
+    } catch (_: java.io.IOException) {
+        null
+    }
+}
+
 /**
  * Off-main-thread date resolver invoked when tapping the Antique Brass Pocket Watch on a Game Card.
  * Performs fast (< 5 ms) local lookups (card media -> SQLite index -> GameEdits -> gamelist.xml ->
@@ -174,7 +202,10 @@ internal suspend fun resolveGameHistoricalTargetAsync(
     val editedMedia = runCatching { GameEdits(app).media(gameId) }.getOrNull()
     val scrapedMedia = runCatching { ScrapedMedia(app).read(gameId) }.getOrNull()
     val launchSource = runCatching { GameLaunches.open(app).source(gameId) }.getOrNull() as? LaunchSource.Ready
-    val canonicalPlatform = game.platformId?.let(SearchLibrary::canonicalSystem)
+    val androidCard = com.goldenageretro.persistence.providers.GameProviderKind.ANDROID in game.providerKinds &&
+        (game.platformId.isNullOrBlank() || game.platformId == "android")
+    val cardPlatform = if (androidCard) "android" else game.platformId
+    val canonicalPlatform = cardPlatform?.let(SearchLibrary::canonicalSystem)
     val archiveStore = HistoricalArchiveStore(app)
     val archiveHit = canonicalPlatform?.let { plat ->
         runCatching { archiveStore.lookupGameRelease(platformId = plat, title = title) }.getOrNull()
@@ -235,9 +266,15 @@ internal suspend fun resolveGameHistoricalTargetAsync(
         }
     }
 
+    if (androidCard && parseHistoricalYear(effectiveMediaRaw) == null && indexedYear == null) {
+        val release = localAndroidRelease(app, game)
+        indexedYear = parseHistoricalYear(release)
+        indexedMonth = parseHistoricalMonth(release)
+        atomicDaySource = parseAtomicHistoricalDate(release)
+    }
     val resolved = resolveGameHistoricalTarget(
         gameTitle = title,
-        platformId = game.platformId,
+        platformId = cardPlatform,
         mediaYearRaw = effectiveMediaRaw,
         indexedYear = indexedYear,
         indexedMonth = indexedMonth,
@@ -285,7 +322,7 @@ internal suspend fun resolveGameHistoricalTargetAsync(
             ?: scrapedMedia?.title?.takeIf { it.isNotBlank() }
             ?: title,
     )
-    val platformName = game.platformId?.let(SearchLibrary::systemName) ?: "Classic System"
+    val platformName = if (androidCard) "Android" else cardPlatform?.let(SearchLibrary::systemName) ?: "Classic System"
     val localDesc = editedMedia?.description?.takeIf { it.isNotBlank() }
         ?: scrapedMedia?.description?.takeIf { it.isNotBlank() }
         ?: folderMedia?.description?.takeIf { it.isNotBlank() }
@@ -299,14 +336,16 @@ internal suspend fun resolveGameHistoricalTargetAsync(
     val focus = PocketWatchGameFocus(
         game = game,
         displayTitle = displayTitle,
-        platformId = game.platformId,
+        platformId = cardPlatform,
         platformName = platformName,
         releaseYear = targetYear,
         releaseMonth = clampedMonth,
         releaseDay = verifiedDay,
         datePrecision = precision,
         isEraEstimate = resolved.isEraEstimate,
-        releaseDateDisplay = formatSpotlightDateDisplay(targetYear, clampedMonth, verifiedDay, resolved.isEraEstimate),
+        releaseDateDisplay = if (resolved.isEraEstimate && (androidCard || cardPlatform.isNullOrBlank())) {
+            "Release date unknown · browsing $targetYear"
+        } else formatSpotlightDateDisplay(targetYear, clampedMonth, verifiedDay, resolved.isEraEstimate),
         localDescription = localDesc,
         publisher = publisher,
         genre = genre,
@@ -319,7 +358,7 @@ internal suspend fun resolveGameHistoricalTargetAsync(
         targetYear = targetYear,
         targetMonth = clampedMonth,
         gameTitle = title,
-        platformId = game.platformId,
+        platformId = cardPlatform,
         openNewspaperImmediately = true,
         targetDay = verifiedDay,
         spotlightFocus = focus,

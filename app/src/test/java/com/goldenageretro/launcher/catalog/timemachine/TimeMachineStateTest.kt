@@ -17,6 +17,44 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TimeMachineStateTest {
+    @Test fun androidReleaseUsesExactPackageAndRejectsAmbiguousOrInventedDates() {
+        val record = "app.racing|2013-08-22|https://one.example|https://two.example"
+        assertEquals("2013-08-22", androidReleaseDate("app.racing", sequenceOf(record)))
+        assertEquals("2019-03", androidReleaseDate("app.racing", sequenceOf(record.replace("2013-08-22", "2019-03"))))
+        assertNull(androidReleaseDate("app.racing.demo", sequenceOf(record)))
+        assertNull(androidReleaseDate("app.racing", sequenceOf(record, record)))
+        assertNull(androidReleaseDate("app.racing", sequenceOf(record.replace("08-22", "02-31"))))
+        for (platform in listOf(null, "android")) {
+            val fallback = resolveGameHistoricalTarget("Undated", platform, null, null, null)
+            assertTrue(fallback.isEraEstimate)
+            assertEquals(TemporalDate.today().year, fallback.year)
+            assertNull(fallback.month)
+        }
+    }
+
+    @Test fun newspaperTitleAndDatelineFollowCommittedPrecision() {
+        val date = TemporalDate(2000, 2, 29)
+        val year = NewspaperIssueDate(date, TemporalPrecision.YEAR)
+        assertEquals("Year in Review", year.title)
+        assertEquals("2000", year.dateline)
+        assertNull(year.month)
+        assertNull(year.day)
+        val month = NewspaperIssueDate(date, TemporalPrecision.MONTH)
+        assertEquals("Month in Review", month.title)
+        assertEquals("FEB 2000", month.dateline)
+        assertEquals("FEBRUARY 2000 EDITION", month.editionLabel)
+        assertNull(month.day)
+        val day = NewspaperIssueDate(date, TemporalPrecision.DAY)
+        assertEquals("Day in Review", day.title)
+        assertEquals("FEB 29, 2000", day.dateline)
+        assertEquals("FEBRUARY 29, 2000 DAILY EDITION", day.editionLabel)
+        val decade = NewspaperIssueDate(TemporalDate(1997, 12, 1), TemporalPrecision.DECADE)
+        assertEquals("Decade in Review", decade.title)
+        assertEquals("1990s", decade.dateline)
+        assertNull(decade.month)
+        assertNull(decade.day)
+    }
+
 
     @Test fun freshSessionAlwaysStartsAtPresentAndDestinationChangesNeverMutateOrigin() {
         val today = TemporalDate(2026, 12, 13)

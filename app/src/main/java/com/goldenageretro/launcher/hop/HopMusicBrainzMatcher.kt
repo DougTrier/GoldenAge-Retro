@@ -44,6 +44,7 @@ internal data class MbReleaseCandidate(
     val barcode: String,
     val catalogNumbers: Set<String>,
     val mbSearchScore: Int,
+    val discIds: List<Set<String>> = emptyList(),
 ) {
     val isVinyl: Boolean get() = mediaFormats.any { it.contains("vinyl", ignoreCase = true) || it.contains("7\"", ignoreCase = true) || it.contains("12\"", ignoreCase = true) }
     val isCompilation: Boolean get() = "compilation" in secondaryTypes
@@ -169,6 +170,13 @@ internal object HopMusicBrainzMatcher {
             discCount = discCount.coerceAtLeast(1),
             barcode = HopJson.str(obj, "barcode").trim(),
             catalogNumbers = catNums,
+            discIds = mediaArr.mapIndexed { index, entry ->
+                val medium = HopJson.obj(entry)
+                if (HopJson.int(medium, "position", index + 1) != index + 1) emptySet()
+                else HopJson.arr(medium?.get("discs")).mapNotNull { disc ->
+                    HopJson.str(HopJson.obj(disc), "id").takeIf { it.length == 28 }
+                }.toSet()
+            },
             mbSearchScore = HopJson.int(obj, "score", 0).coerceIn(0, 100),
         )
     }

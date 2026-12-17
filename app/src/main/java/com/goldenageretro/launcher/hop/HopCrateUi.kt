@@ -185,7 +185,7 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
                     val st = state.table.engine.state()
                     vuLiveState.value = st
                     val sr = state.table.sampleRate
-                    val sec = if (sr > 0) (st.position / sr).toInt() else 0
+                    val sec = if (sr > 0) (state.table.playbackFrame(st) / sr).toInt() else 0
                     val playing = state.table.motor && st.rate > 0.05 && state.table.armMode == ArmMode.DOWN
                     if (sec != lastSec || playing != lastPlaying) {
                         lastSec = sec
@@ -746,7 +746,10 @@ internal fun HopUpperDualScreen(
                 large = largePills,
                 onSelect = { table.shelfMemory.selectSource(it); openAlbumKey = null },
                 onOpenNetwork = onOpenNetwork,
-                search = { CratePill(stringResource(R.string.hop_search_shortcut), active = false, onClick = onSearch) },
+                search = {
+                    CratePill(stringResource(R.string.hop_search_shortcut), active = false, onClick = onSearch)
+                    if (table.record != null) PocketWatchButton { table.onPocketWatch?.invoke() }
+                },
                 onLoadMore = { table.shelfMemory.limit += HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW },
             )
         }
@@ -1170,7 +1173,7 @@ internal fun HopGiantVuTowerPanel(
     val nowArtist = playingRecord?.info?.artist ?: playingRecord?.track?.artist.orEmpty()
     val synced = table.strobeLocked && table.pitchPercent == 0f
     val timeStr = if (table.sampleRate > 0 && table.totalFrames > 0) {
-        val posSec = (state.position / table.sampleRate).toInt().coerceAtLeast(0)
+        val posSec = (table.playbackFrame(state) / table.sampleRate).toInt().coerceAtLeast(0)
         val totSec = (table.totalFrames / table.sampleRate).toInt().coerceAtLeast(0)
         "${posSec / 60}:${(posSec % 60).toString().padStart(2, '0')} / ${totSec / 60}:${(totSec % 60).toString().padStart(2, '0')}"
     } else ""

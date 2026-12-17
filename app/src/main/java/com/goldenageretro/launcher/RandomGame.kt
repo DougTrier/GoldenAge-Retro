@@ -363,6 +363,7 @@ internal fun RandomGamePanel(theme: Theme, onHelp: (String) -> Unit = {}, onClos
         ) {
             RegisterLocalCompanionInput()
             LibraryDialogInput()
+            com.goldenageretro.launcher.hop.HopDialogPlayer()
             FullScreen()
             val notice = state.notice?.let { stringResource(it) } ?: state.status
             PhotoCabinet(

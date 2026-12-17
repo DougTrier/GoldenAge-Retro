@@ -265,7 +265,7 @@ internal class TimeMachineAudio(context: Context) : AutoCloseable {
         if (cue.isWarpCue && !cfg.warpAudio) return
         if (cue.isPaperCue && !cfg.newspaperPaperSounds) return
         if (!cue.isWarpCue && !cue.isPaperCue && !cfg.mechanicalSounds) return
-        val vol = cfg.soundVolume.coerceIn(0f, 1f)
+        val vol = com.goldenageretro.launcher.hop.HopHandoff.warpVolume(cfg.soundVolume.coerceIn(0f, 1f))
         if (vol <= 0.01f) return
         ensureLoadedAsync()
         val p = pool ?: return

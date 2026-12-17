@@ -399,6 +399,30 @@ private fun Modifier.tapeVolumeWheelDrag(
     }
 }
 
+internal fun stepTapeTransport(
+    machine: HopTapeMachine,
+    table: HopTurntable,
+    dt: Float,
+    playing: Boolean,
+    st: VinylState,
+    onFlipSide: () -> Unit,
+): Boolean {
+    val rec = table.record
+    val posSec = if (table.sampleRate > 0) table.playbackFrame(st) / table.sampleRate else 0.0
+    val durSec = if (table.sampleRate > 0 && table.totalFrames > 0) table.totalFrames.toDouble() / table.sampleRate else 180.0
+    val sideDurs = rec?.sideDurations?.takeIf { it.isNotEmpty() }
+        ?: List((rec?.sideTrackCount ?: 1).coerceAtLeast(1)) { durSec }
+    val sideProg = HopTapePhysics.trackTimeToSideProgress(sideDurs, rec?.sideTrackIndex ?: 0, posSec)
+    val sideTotal = sideDurs.sum().coerceAtLeast(60.0)
+    val moving = machine.step(dt, playing, sideProg, sideTotal)
+    if (machine.consumeFlipCompleted()) onFlipSide()
+    if (machine.consumeAutoPlayReady() && machine.pressTransport(HopTapeButton.PLAY)) {
+        table.startCleanDigitalPlayback()
+    }
+    for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+    return moving
+}
+
 private suspend fun runTapeStepperLoop(
     machine: HopTapeMachine,
     table: HopTurntable,
@@ -414,20 +438,8 @@ private suspend fun runTapeStepperLoop(
             lastNs = now
             val st = getVinylState()
             val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
-            val rec = table.record
-            val posSec = if (table.sampleRate > 0) st.position / table.sampleRate else 0.0
-            val durSec = if (table.sampleRate > 0 && table.totalFrames > 0) table.totalFrames.toDouble() / table.sampleRate else 180.0
-            val sideDurs = rec?.sideDurations?.takeIf { it.isNotEmpty() }
-                ?: List((rec?.sideTrackCount ?: 1).coerceAtLeast(1)) { durSec }
-            val sideProg = HopTapePhysics.trackTimeToSideProgress(sideDurs, rec?.sideTrackIndex ?: 0, posSec)
-            val sideTotal = sideDurs.sum().coerceAtLeast(60.0)
             val previousTransport = machine.transport
-            moving = machine.step(dt, playing, sideProg, sideTotal)
-            if (machine.consumeFlipCompleted()) onFlipSide()
-            if (machine.consumeAutoPlayReady() && machine.pressTransport(HopTapeButton.PLAY)) {
-                table.startCleanDigitalPlayback()
-            }
-            for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
+            moving = stepTapeTransport(machine, table, dt, playing, st, onFlipSide)
             if (moving || playing || previousTransport != machine.transport) onFrameTick(now)
         }
         if (!moving) {
