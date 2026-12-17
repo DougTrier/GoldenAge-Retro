@@ -1151,13 +1151,13 @@ private fun DrawScope.drawLabel(
         val ink = if (paper.red * 0.3f + paper.green * 0.59f + paper.blue * 0.11f > 0.55f) Ink else Color(0xFFF4EBD6)
         drawCircle(ink.copy(alpha = 0.45f), radius * 0.93f, at, style = Stroke(0.7f * scale))
         drawCircle(ink.copy(alpha = 0.24f), radius * 0.87f, at, style = Stroke(0.45f * scale))
-        val wide = shape.labelRadius * 1.66f
-        label(scene, scene.words.brand, Offset(at.x, at.y - shape.labelRadius * 0.54f * scale), shape.labelRadius * 0.122f, ink,
+        val wide = shape.labelRadius * 1.4f
+        label(scene, scene.words.brand, Offset(at.x, at.y - shape.labelRadius * 0.46f * scale), shape.labelRadius * 0.112f, ink,
             wide, FontWeight.Bold, italic = true, family = FontFamily.Serif)
-        label(scene, info?.title ?: playing.track.fileName.substringBeforeLast('.'),
-            Offset(at.x, at.y + shape.labelRadius * 0.43f * scale), shape.labelRadius * 0.118f, ink, wide * 0.78f, lines = 2)
-        label(scene, info?.artist.orEmpty(), Offset(at.x, at.y + shape.labelRadius * 0.72f * scale),
-            shape.labelRadius * 0.095f, ink.copy(alpha = 0.85f), wide * 0.54f, FontWeight.Normal)
+        label(scene, info?.title ?: playing.track.title,
+            Offset(at.x, at.y + shape.labelRadius * 0.44f * scale), shape.labelRadius * 0.104f, ink, wide * 0.88f, lines = 2)
+        label(scene, info?.artist ?: playing.track.artist, Offset(at.x, at.y + shape.labelRadius * 0.68f * scale),
+            shape.labelRadius * 0.09f, ink.copy(alpha = 0.85f), wide * 0.57f, FontWeight.Normal)
         val rpm = if (scene.table.format == HopFormat.SINGLE) scene.words.speed45 else scene.words.speed33
         label(scene, rpm, Offset(at.x - shape.labelRadius * 0.62f * scale, at.y), shape.labelRadius * 0.092f, ink,
             shape.labelRadius * 0.46f, FontWeight.Bold)

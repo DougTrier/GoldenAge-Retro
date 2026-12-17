@@ -160,6 +160,17 @@ internal data class GrooveBand(
                 )
             }
 
+            // The largest baked sprite has six bands. Give every track its own groove until timings arrive.
+            if (!isSingle && count > BAKED_RINGS_5.size + 1) {
+                val span = (shape.leadIn - 1.5f - shape.leadOut) / count
+                val gap = (span * 0.12f).coerceAtMost(2.8f)
+                val bands = List(count) { i ->
+                    val outer = shape.leadIn - 1.5f - span * i
+                    SideTrackBand(i, outer, outer - span + gap, durSec)
+                }
+                val dividers = List(count - 1) { bands[it].innerRadius - gap * 0.5f }
+                return GrooveBand(bands[idx].outerRadius, bands[idx].innerRadius, dividers, allTrackBands = bands)
+            }
             if (!isSingle && count >= 3) {
                 val normRings = when (count) {
                     3 -> BAKED_RINGS_2
@@ -168,13 +179,11 @@ internal data class GrooveBand(
                     else -> BAKED_RINGS_5
                 }
                 val divs = normRings.map { it * shape.radius }
-                val slotCount = normRings.size + 1
                 val bands = ArrayList<SideTrackBand>(count)
                 for (i in 0 until count) {
-                    val slot = if (count <= slotCount) i else ((i * slotCount) / count).coerceIn(0, normRings.size)
-                    val o = if (slot == 0) shape.leadIn - 1.5f else (divs[slot - 1] - 2.8f).coerceAtLeast(shape.leadOut + 1.5f)
-                    val inn = if (slot < divs.size) {
-                        (divs[slot] + 2.0f).coerceAtLeast(shape.leadOut).coerceAtMost(o - 0.8f)
+                    val o = if (i == 0) shape.leadIn - 1.5f else (divs[i - 1] - 2.8f).coerceAtLeast(shape.leadOut + 1.5f)
+                    val inn = if (i < divs.size) {
+                        (divs[i] + 2.0f).coerceAtLeast(shape.leadOut).coerceAtMost(o - 0.8f)
                     } else {
                         (shape.labelRadius + 3.5f).coerceAtLeast(shape.leadOut * 0.88f).coerceAtMost(o - 0.8f)
                     }

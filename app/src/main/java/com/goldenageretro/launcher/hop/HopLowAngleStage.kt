@@ -1334,7 +1334,7 @@ internal object HopLowAngleStage {
                     drawCircle(paper, r, Offset.Zero)
                     val ink = if (paper.red * 0.3f + paper.green * 0.59f + paper.blue * 0.11f > 0.55f) Color(0xFF1B1713) else Color(0xFFF4EBD6)
                     drawCircle(ink.copy(alpha = 0.45f), r * 0.92f, Offset.Zero, style = Stroke(r * 0.014f))
-                    drawLabelText(scene, scene.words.brand, Offset(0f, -r * 0.54f), r * 0.135f, ink, r * 1.62f, italic = true)
+                    drawLabelText(scene, scene.words.brand, Offset(0f, -r * 0.48f), r * 0.112f, ink, r * 1.36f, italic = true)
                     drawLabelText(
                         scene,
                         if (displaySideB) "SIDE B" else "SIDE A",
@@ -1344,7 +1344,7 @@ internal object HopLowAngleStage {
                         r * 0.58f,
                         italic = false,
                     )
-                    drawLabelText(scene, title, Offset(0f, r * 0.46f), r * 0.115f, ink, r * 1.64f, italic = false)
+                    drawLabelText(scene, title, Offset(0f, r * 0.48f), r * 0.104f, ink, r * 1.26f, italic = false, lines = 2)
                 }
             }
         }
@@ -1454,6 +1454,7 @@ internal object HopLowAngleStage {
         color: Color,
         widthPx: Float,
         italic: Boolean,
+        lines: Int = 1,
     ) {
         if (text.isBlank()) return
         val style = TextStyle(
@@ -1462,7 +1463,7 @@ internal object HopLowAngleStage {
             fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal,
         )
         val w = widthPx.roundToInt().coerceAtLeast(1)
-        val m = scene.text.measure(text, style, overflow = TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(minWidth = w, maxWidth = w))
+        val m = scene.text.measure(text, style, overflow = TextOverflow.Ellipsis, maxLines = lines, constraints = Constraints(minWidth = w, maxWidth = w))
         drawText(m, topLeft = Offset(center.x - w / 2f, center.y - m.size.height / 2f))
     }
 

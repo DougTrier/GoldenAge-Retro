@@ -420,10 +420,7 @@ internal class HopTurntable(
         if (!openOutput()) return
         runMotor(true)
         when (armMode) {
-            ArmMode.REST, ArmMode.TRAVEL -> {
-                armMoved = true
-                send(grooveBand.outerRadius, ArmMode.LANDING)
-            }
+            ArmMode.REST, ArmMode.TRAVEL -> cueSelectedTrack(ArmMode.LANDING)
             ArmMode.CUED -> armMode = ArmMode.LANDING
             else -> Unit
         }
@@ -467,8 +464,7 @@ internal class HopTurntable(
             }
             ArmMode.REST -> if (record != null && !failed) {
                 if (openOutput()) runMotor(true)
-                armMoved = true
-                send(grooveBand.outerRadius, ArmMode.CUED)
+                cueSelectedTrack(ArmMode.CUED)
             }
             ArmMode.RUNOUT -> send(manifest.arm.restRadius, ArmMode.REST)
             ArmMode.TRAVEL, ArmMode.HELD, ArmMode.LANDING -> return
@@ -758,6 +754,13 @@ internal class HopTurntable(
         engine.setStylusDown(false)
     }
 
+    private fun cueSelectedTrack(then: ArmMode) {
+        // Metadata can change band boundaries during travel. Only a manual move may select a different track.
+        armMoved = false
+        heldFrame = 0.0
+        send(grooveBand.outerRadius, then)
+    }
+
     private fun send(radius: Float, then: ArmMode) {
         travelTarget = radius
         afterTravel = then
@@ -853,10 +856,8 @@ internal class HopTurntable(
         deck.load { PcmDecoder.open(app, track.uri) }
         applyMode()
         if (play && openOutput()) runMotor(true) else if (motor) runMotor(true)
-        armMoved = true
-        heldFrame = 0.0
         playSfx(HopSound.NEEDLE_LIFT)
-        send(grooveBand.outerRadius, if (play) ArmMode.LANDING else ArmMode.CUED)
+        cueSelectedTrack(if (play) ArmMode.LANDING else ArmMode.CUED)
     }
 
     /**

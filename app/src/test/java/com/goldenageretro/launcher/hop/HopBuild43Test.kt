@@ -43,6 +43,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HopBuild43Test {
+    @Test fun hop43_26_longAlbumSidesDoNotMapTheSecondSongBackToTheFirst() {
+        val lp = RecordShape("record-lp.webp", 158f, 53f, 152f, 63f, 2.6f)
+        for (count in 7..24) {
+            for (index in 0 until count) {
+                val band = GrooveBand.compute(lp, false, 0.0, index, count)
+                assertEquals(count - 1, band.dividers.size)
+                for (progress in listOf(0.0, 0.5, 0.99)) {
+                    assertEquals(index, band.trackAtRadius(band.radiusAt(progress))?.first)
+                }
+            }
+        }
+    }
+
     @Test fun hop43_25_companionSearchUsesPrimaryTypewriterAndGamesPrecedesDownloads() {
         val crate = com.goldenageretro.launcher.SourceRule.wiring(
             "src/main/java/com/goldenageretro/launcher/hop/HopCrateUi.kt",

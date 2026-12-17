@@ -18,6 +18,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1173,7 +1174,7 @@ internal fun HopGiantVuTowerPanel(
         val totSec = (table.totalFrames / table.sampleRate).toInt().coerceAtLeast(0)
         "${posSec / 60}:${(posSec % 60).toString().padStart(2, '0')} / ${totSec / 60}:${(totSec % 60).toString().padStart(2, '0')}"
     } else ""
-    val metaLine = listOf(nowArtist, timeStr, if (trackCount > 0) "${activeIndex + 1} / $trackCount" else "")
+    val metaLine = listOf(timeStr, if (trackCount > 0) "${activeIndex + 1} / $trackCount" else "")
         .filter(String::isNotBlank)
         .joinToString(" · ")
 
@@ -1234,7 +1235,7 @@ internal fun HopGiantVuTowerPanel(
                 }
                 BasicText(
                     nowTitle.ifBlank { idlePrompt },
-                    Modifier.weight(1f),
+                    Modifier.weight(1f).hopCaption(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(color = CrateGold, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
@@ -1251,18 +1252,24 @@ internal fun HopGiantVuTowerPanel(
                     )
                 }
             }
-            if (metaLine.isNotBlank()) {
-                BasicText(
-                    metaLine,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = CrateCream, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace),
-                )
+            if (metaLine.isNotBlank() || nowArtist.isNotBlank()) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    val metaStyle = TextStyle(color = CrateCream, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
+                    if (nowArtist.isNotBlank()) {
+                        BasicText(nowArtist, Modifier.weight(1f).hopCaption(), maxLines = 1, style = metaStyle)
+                    }
+                    if (metaLine.isNotBlank()) BasicText(metaLine, maxLines = 1, style = metaStyle)
+                }
             }
             (liveTrack ?: playingRecord?.track)?.let { tr -> HopSourceBadge(tr.badgeInfo(), compact = true) }
         }
     }
 }
+
+@Composable
+private fun Modifier.hopCaption(): Modifier =
+    if (com.goldenageretro.launcher.LocalReducedMotion.current) horizontalScroll(rememberScrollState())
+    else basicMarquee(iterations = Int.MAX_VALUE)
 
 /** Compact right-half open album cover + scrollable tracklist while the giant VU tower dances on the left half. */
 @Composable
@@ -2331,6 +2338,7 @@ private fun VinylSleeveCard(
         Column(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(
                 if (active) "▶ $title" else title,
+                Modifier.fillMaxWidth().hopCaption(),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 style = TextStyle(color = if (active) CrateGold else CrateCream, fontSize = 13.sp, fontWeight = FontWeight.Bold),
@@ -2338,7 +2346,7 @@ private fun VinylSleeveCard(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 BasicText(
                     subtitle,
-                    Modifier.weight(1f),
+                    Modifier.weight(1f).hopCaption(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(color = CrateGoldDim, fontSize = 11.sp),
