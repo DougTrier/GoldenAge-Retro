@@ -120,6 +120,7 @@ internal object CrateArtCache {
  * the Album Sleeve Crate, Side A/B browser, live VU meters, and Pitch ±8% Strobe Sync console.
  */
 internal data class ThorHopDeckState(
+    val onSearch: () -> Unit,
     val art: HopArt,
     val table: HopTurntable,
     val words: HopWords,
@@ -204,6 +205,7 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
         }
         HopZoomableStage(resetKey = state.table.settings.deckMode) {
             HopUpperDualScreen(
+                onSearch = { bus.hopSlot.act { it.onSearch() } },
                 art = state.art,
                 table = state.table,
                 state = uiCoarseState,
@@ -593,6 +595,7 @@ private fun rememberScopedNetworkPage(
  */
 @Composable
 internal fun HopUpperDualScreen(
+    onSearch: () -> Unit,
     art: HopArt,
     table: HopTurntable,
     state: VinylState,
@@ -742,7 +745,7 @@ internal fun HopUpperDualScreen(
                 large = largePills,
                 onSelect = { table.shelfMemory.selectSource(it); openAlbumKey = null },
                 onOpenNetwork = onOpenNetwork,
-                search = { HopMusicSearchButton(tracks, netManager) { onPlayTrack(it, true) } },
+                search = { CratePill(stringResource(R.string.hop_search_shortcut), active = false, onClick = onSearch) },
                 onLoadMore = { table.shelfMemory.limit += HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW },
             )
         }
@@ -1073,6 +1076,8 @@ private fun HopCollapsibleControlDrawer(
             }
             CratePill("Network", active = false, large = large, onClick = onOpenNetwork)
             CratePill("Folder", active = false, large = large, onClick = onChooseFolder)
+            // Download controls appear and disappear as the selected track changes. Keep Games stationary.
+            CratePill(stringResource(R.string.hop_games), active = true, large = large, onClick = onClose)
             if (activeTrack != null && activeTrack.isNetwork && activeTrack.sourceAvailable && !activeTrack.hasLocalCopy) {
                 CratePill("⬇ Save Track", active = dlStatus.active, large = large) {
                     downloader.downloadTracks(listOf(activeTrack), label = activeTrack.title)
@@ -1083,7 +1088,6 @@ private fun HopCollapsibleControlDrawer(
                     downloader.downloadTracks(activeAlbum.tracks, label = activeAlbum.title)
                 }
             }
-            CratePill(stringResource(R.string.hop_games), active = true, large = large, onClick = onClose)
         }
         HopDownloadStatusBar(
             status = dlStatus,

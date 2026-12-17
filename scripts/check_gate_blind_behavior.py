@@ -772,7 +772,7 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
         + ["x01_", "x02_", "x07_"],
     )
     fa_app += _verify_junit_receipt(ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{HOP_TEST_CLASS}.xml",
-                                    [f"hop43_{i}_" for i in range(1, 25)])
+                                    [f"hop43_{i}_" for i in range(1, 26)])
     fa_persist = _verify_junit_receipt(FA_PERSIST_JUNIT_XML, ["fa01_", "fa02_"])
     fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_", "fd09_"])
     fa_bbs_android = _verify_junit_receipt(FA_BBS_ANDROID_JUNIT_XML, ["fd10_"])

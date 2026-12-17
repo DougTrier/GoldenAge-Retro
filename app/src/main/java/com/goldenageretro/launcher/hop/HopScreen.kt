@@ -656,8 +656,12 @@ private fun HopStage(
     HopLifecycle(context, table, mediaSession, stick, view)
     val dualScreen = rememberDualScreenHopActive(deckBus)
     var playerOnTopScreen by remember { mutableStateOf(true) }
+    var searchWords by remember { mutableStateOf<String?>(null) }
+    val openSearch = { if (!networkDialogOpen && searchWords == null) searchWords = "" }
+    val openNetwork = { if (theme != null && searchWords == null) networkDialogOpen = true }
     BindHopDualDeck(
-        deckBus = deckBus.takeIf { dualScreen && !networkDialogOpen },
+        deckBus = deckBus.takeIf { dualScreen && !networkDialogOpen && searchWords == null },
+        onSearch = openSearch,
         art = art,
         table = table,
         words = words,
@@ -668,7 +672,7 @@ private fun HopStage(
         onSelectTrack = { idx -> put(idx, play = true) },
         onPlayTrack = { tr, play -> putTrack(tr, play) },
         onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
-        onOpenNetwork = { if (theme != null) networkDialogOpen = true },
+        onOpenNetwork = openNetwork,
         onClose = onClose,
         onSwapScreens = { playerOnTopScreen = !playerOnTopScreen },
     )
@@ -697,10 +701,10 @@ private fun HopStage(
         )
         .focusable()
 
-    var searchWords by remember { mutableStateOf<String?>(null) }
     Box(keyModifier) {
         if (dualScreen) {
             HopDualPrimaryContent(
+                onSearch = openSearch,
                 art = art,
                 table = table,
                 crate = crate,
@@ -714,7 +718,7 @@ private fun HopStage(
                 onPlayTrack = { tr, play -> putTrack(tr, play) },
                 onStepTrack = { step(it) },
                 onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
-                onOpenNetwork = { if (theme != null) networkDialogOpen = true },
+                onOpenNetwork = openNetwork,
                 onClose = onClose,
                 onSwapScreens = { playerOnTopScreen = !playerOnTopScreen },
             )
@@ -734,9 +738,9 @@ private fun HopStage(
                 onSelectTrack = { idx -> put(idx, play = true) },
                 onPlayTrack = { tr, play -> putTrack(tr, play) },
                 onChooseFolder = { picker.launch(HopCrate.pickerStart(context)) },
-                onOpenNetwork = { if (theme != null) networkDialogOpen = true },
+                onOpenNetwork = openNetwork,
                 onDismissCrate = { crateDrawerOpen = false },
-                onSearch = { searchWords = "" },
+                onSearch = openSearch,
                 onClose = onClose,
             )
         }
@@ -1156,6 +1160,7 @@ private fun handleTapeKey(keyCode: Int, table: HopTurntable, onFlipSide: () -> U
 
 @Composable
 private fun HopDualPrimaryContent(
+    onSearch: () -> Unit,
     art: HopArt,
     table: HopTurntable,
     crate: CrateState,
@@ -1245,6 +1250,7 @@ private fun HopDualPrimaryContent(
         }
         HopZoomableStage(resetKey = table.settings.deckMode) {
             HopUpperDualScreen(
+                onSearch = onSearch,
                 art = art,
                 table = table,
                 state = coarseState,
@@ -1632,6 +1638,8 @@ private fun HopSingleScreenVinylDeck(
 /** Publishes the full-screen interactive GoldenAge Records turntable / CD player to the lower screen on dual-screen devices. */
 @Composable
 private fun BindHopDualDeck(
+    // The primary window owns the search dialog and Typewriter input session for both displays.
+    onSearch: () -> Unit,
     deckBus: com.goldenageretro.launcher.ThorDeckBus?,
     art: HopArt,
     table: HopTurntable,
@@ -1651,6 +1659,7 @@ private fun BindHopDualDeck(
     val discPos = HopDiscQueue.resolvePosition(crate.albums, crate.tracks, table.record?.track, crate.index)
     val useAlbumScope = table.settings.deckMode == HopDeckMode.CD && discPos.album != null
     val hopDeckState = ThorHopDeckState(
+        onSearch = onSearch,
         art = art,
         table = table,
         words = words,

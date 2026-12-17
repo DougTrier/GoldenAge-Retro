@@ -43,6 +43,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HopBuild43Test {
+    @Test fun hop43_25_companionSearchUsesPrimaryTypewriterAndGamesPrecedesDownloads() {
+        val crate = com.goldenageretro.launcher.SourceRule.wiring(
+            "src/main/java/com/goldenageretro/launcher/hop/HopCrateUi.kt",
+            until = "Dual-display UI tests can tap Search on either display and check Typewriter ownership",
+        )
+        assertTrue(crate.contains("bus.hopSlot.act { it.onSearch() }"))
+        val dual = crate.substringAfter("internal fun HopUpperDualScreen(").substringBefore("fun HopCrateDrawer(")
+        assertTrue(dual.contains("R.string.hop_search_shortcut), active = false, onClick = onSearch"))
+        assertFalse(dual.contains("HopMusicSearchButton("))
+        val games = crate.indexOf("R.string.hop_games")
+        assertTrue(games >= 0 && games < crate.indexOf("Save Track") && games < crate.indexOf("Save Album"))
+    }
+
     @Test fun hop43_24_thorTransportFitsWithSwapAndControls() {
         val available = 1240f * 160f / 369f - 24f
         val vinyl = hopTransportHeight(available, HopDeckMode.VINYL, 1f)
