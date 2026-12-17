@@ -39,6 +39,32 @@ import org.junit.Test
  * Uses only synthetic in-memory fixtures and mocked HTTPS channels (zero copyrighted third-party images).
  */
 class HopArtworkAbuseTest {
+    @Test fun vinylLabelsRequireCorrectSideEditionAndMedium() {
+        val url = "https://archive.org/download/mbid/3-500.jpg"
+        fun scan(comment: String, approval: String = "\"approved\":true,") =
+            HopMusicBrainzMatcher.parseCaaIndex(
+                "550e8400-e29b-41d4-a716-446655440000",
+                """{"images":[{$approval"types":["Medium"],"comment":"$comment","thumbnails":{"500":"$url"}}]}""",
+                releaseIsVerifiedVinyl = true,
+            )
+        assertEquals(url, scan("Vinyl A-side label")?.labelSideAUrl)
+        assertEquals(url, scan("Side B label")?.labelSideBUrl)
+        assertNull(scan("Side A label")?.labelSideBUrl)
+        assertNull(scan("Side B label")?.labelSideAUrl)
+        assertNull(scan("Side A label", "")?.labelSideAUrl)
+        for (ambiguous in listOf("Side A/B label", "Side 10 label", "Side A and Side B label", "CD side A label", "Side A cover")) {
+            assertTrue(scan(ambiguous)?.labelVerifiedVinyl != true)
+        }
+        assertTrue(canIdentifyVinylSides(1, setOf("12-inch Vinyl")))
+        assertFalse(canIdentifyVinylSides(2, setOf("Vinyl")))
+        assertFalse(canIdentifyVinylSides(1, setOf("CD", "Vinyl")))
+        val key = "coverartarchive:edition:LABEL_A:$LABEL_RENDITION"
+        assertTrue(matchesVinylEdition(key, "LABEL_A", "edition", "EXACT_EDITION"))
+        assertFalse(matchesVinylEdition(key, "LABEL_B", "edition", "EXACT_EDITION"))
+        assertFalse(matchesVinylEdition(key, "LABEL_A", "other", "MANUAL"))
+        assertFalse(matchesVinylEdition(key, "LABEL_A", "edition", "RELEASE_GROUP"))
+    }
+
 
     // ---- 1. Deterministic MusicBrainz Matching & Ambiguity Safety ----
 

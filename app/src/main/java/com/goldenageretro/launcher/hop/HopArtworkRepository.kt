@@ -59,7 +59,20 @@ internal data class HopResolvedArt(
     val ambiguousCandidates: List<ScoredMbCandidate> = emptyList(),
     val isUserOverride: Boolean = false,
     val isVerifiedVinylLabel: Boolean = false,
-)
+) {
+    fun vinylLabel(sideB: Boolean): ImageBitmap? = when {
+        !isVerifiedVinylLabel -> null
+        sideB -> labelSideB
+        else -> labelSideA
+    }
+}
+
+// Old provider entries lack evidence of an explicit side and can include ambiguous "Side A/B" scans.
+internal const val LABEL_RENDITION = "500-side-v2"
+
+internal fun matchesVinylEdition(key: String, type: String, release: String, matchKind: String): Boolean =
+    release.isNotBlank() && (matchKind == "EXACT_EDITION" || matchKind == "MANUAL") &&
+        key == "coverartarchive:$release:$type:$LABEL_RENDITION"
 
 /**
  * Coordinates local-first artwork resolution (Priority 0: user override -> embedded -> unambiguous sidecar)
@@ -197,10 +210,15 @@ internal class HopArtworkRepository(
             album.coverTrack.backArtUri?.let { decodeCachedUri(app, it, HopMediaMetadata.DETAIL_500) }
                 ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_BACK, HopMediaMetadata.DETAIL_500)
         } else null
-        val labelA = sc.labelA?.let { decodeCachedUri(app, it, px) }
-            ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_LABEL_A, px)
-        val labelB = sc.labelB?.let { decodeCachedUri(app, it, px) }
-            ?: loadCachedArt(album.key, HopArtworkStore.ART_TYPE_LABEL_B, px)
+        val edition = store.readProvenance(album.key)
+        fun cachedLabel(type: String): ImageBitmap? {
+            val (file, entry) = store.findAssetFile(album.key, type) ?: return null
+            if (!entry.isUserOverride && (edition == null || edition.status != "MATCHED" ||
+                    !matchesVinylEdition(entry.cacheKey, type, edition.releaseMbid, edition.matchKind))) return null
+            return decodeCachedFile(file, px)
+        }
+        val labelA = sc.labelA?.let { decodeCachedUri(app, it, px) } ?: cachedLabel(HopArtworkStore.ART_TYPE_LABEL_A)
+        val labelB = sc.labelB?.let { decodeCachedUri(app, it, px) } ?: cachedLabel(HopArtworkStore.ART_TYPE_LABEL_B)
         val cdFront = sc.cdFront?.let { decodeCachedUri(app, it, px) }
         val cdBack = if (loadDetail) sc.cdBack?.let { decodeCachedUri(app, it, HopMediaMetadata.DETAIL_500) } else null
         val cdDisc = sc.cdDisc?.let { decodeCachedUri(app, it, px) }
@@ -457,9 +475,10 @@ internal class HopArtworkRepository(
         downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_FRONT, "250", inventory.front250Url, gen, capBytes)
         downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_FRONT, "500", inventory.front500Url, gen, capBytes)
         downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_BACK, "500", inventory.back500Url, gen, capBytes)
-        if (inventory.labelVerifiedVinyl) {
-            downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_LABEL_A, "500", inventory.labelSideAUrl, gen, capBytes)
-            downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_LABEL_B, "500", inventory.labelSideBUrl, gen, capBytes)
+        if (inventory.labelVerifiedVinyl && !useGroup && inventory.releaseMbid == c.releaseMbid &&
+            canIdentifyVinylSides(c.discCount, c.mediaFormats)) {
+            downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_LABEL_A, LABEL_RENDITION, inventory.labelSideAUrl, gen, capBytes)
+            downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_LABEL_B, LABEL_RENDITION, inventory.labelSideBUrl, gen, capBytes)
         }
         downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_CD_DISC, "500", inventory.cdDiscUrl, gen, capBytes)
         downloadAndStore(albumKey, id, HopArtworkStore.ART_TYPE_CASSETTE_A, "500", inventory.cassetteAUrl, gen, capBytes)

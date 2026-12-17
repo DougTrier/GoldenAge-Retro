@@ -1223,11 +1223,7 @@ internal object HopCrate {
             val resolved = targetAlbum?.let { HopArtworkRepository.shared(context).resolveLocalFirst(context, it, detail = true) }
             val frontArt = resolved?.frontDetail ?: tags.embeddedArt
                 ?: track.folderArtUri?.takeIf { track.canReadLocalTags() }?.let { HopMediaMetadata.decodeSafeUri(context, it, HopMediaMetadata.DETAIL_500) }
-            val vinylLabel = if (resolved?.isVerifiedVinylLabel == true) {
-                if (isSideB) resolved.labelSideB ?: resolved.labelSideA else resolved.labelSideA
-            } else null
-            // Fall back to the album's CD disc art (or front cover art) sized cleanly to the center paper label!
-            val centerLabel = vinylLabel ?: resolved?.cdDiscArt ?: frontArt
+            val vinylLabel = resolved?.vinylLabel(isSideB)
             HopRecordInfo(
                 title = tags.title.ifEmpty { fallback },
                 artist = tags.artist.ifEmpty { tags.albumArtist.ifEmpty { track.artist } },
@@ -1237,11 +1233,11 @@ internal object HopCrate {
                     (if (isSideB) resolved?.cassetteArtB else resolved?.cassetteArtA),
                 album = tags.album.ifEmpty { track.album },
                 backArt = resolved?.backDetail,
-                labelArt = centerLabel,
+                labelArt = vinylLabel,
                 yearTag = tags.year.ifBlank { track.year },
                 albumEvidence = resolved?.provenance,
                 artSourceLabel = resolved?.sourceLabel ?: if (tags.hasEmbeddedArt) "Embedded Tag Art" else "GoldenAge Records",
-                isVerifiedVinylLabel = centerLabel != null,
+                isVerifiedVinylLabel = vinylLabel != null,
             )
         }
 }

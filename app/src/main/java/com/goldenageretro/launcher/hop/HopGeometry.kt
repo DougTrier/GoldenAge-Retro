@@ -342,8 +342,8 @@ internal object StrobePhysics {
     const val MAIN_DOT_COUNT = 72
     const val FINE_DOT_COUNT = 96
 
-    /** Real Technics SL-1200 4-row platter bevel calibration targets (+6%, +3.3%, 0% locked, -3.3%). */
-    const val TARGET_PLUS_6 = 0.060
+    /** SL-1200G operating instructions, p.24, from the top row down. */
+    const val TARGET_PLUS_6 = 0.064
     const val TARGET_PLUS_33 = 0.033
     const val TARGET_NOMINAL = 0.000
     const val TARGET_MINUS_33 = -0.033
@@ -366,13 +366,12 @@ internal object StrobePhysics {
         motorOn && nominalRate > 0.0 && abs(abs(actualRate) - nominalRate) / nominalRate <= LOCK_TOLERANCE
 
     /** Advances normalized strobe dot phase (in [0, 1) dot-pitches) over [elapsedSeconds]. */
-    fun advancePhase(currentPhase: Double, drift: Double, elapsedSeconds: Double, dotScale: Double = 1.0): Double {
-        val next = currentPhase + drift * STROBE_DRIFT_DOTS_PER_SEC * dotScale * elapsedSeconds
+    fun advancePhase(currentPhase: Double, drift: Double, elapsedSeconds: Double, rpm: Double = 100.0 / 3): Double {
+        val next = currentPhase + drift * MAIN_DOT_COUNT * rpm / 60.0 * elapsedSeconds
         val wrapped = next % 1.0
         return if (wrapped < 0.0) wrapped + 1.0 else wrapped
     }
 
     fun clampPitch(percent: Float): Float = percent.coerceIn(-PITCH_RANGE_PERCENT, PITCH_RANGE_PERCENT)
 
-    private const val STROBE_DRIFT_DOTS_PER_SEC = 22.0
 }

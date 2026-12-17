@@ -50,6 +50,14 @@ internal data class MbReleaseCandidate(
     val isCompilation: Boolean get() = "compilation" in secondaryTypes
 }
 
+// A simulated A/B split cannot identify a particular disc in a box, a multi-LP set or a CD bundle.
+internal fun canIdentifyVinylSides(discs: Int, formats: Set<String>): Boolean =
+    discs == 1 && formats.singleOrNull()?.contains("vinyl", ignoreCase = true) == true
+
+private val labelSideA = Regex("""\b(?:side[ -]?(?:a|1)|a[ -]side)\b""")
+private val labelSideB = Regex("""\b(?:side[ -]?(?:b|2)|b[ -]side)\b""")
+private val otherMedium = Regex("""\b(?:cd|dvd|cassette|tape|sleeve|sticker|cover|both)\b|[ab12]\s*(?:/|&|\+|and)\s*[ab12]\b""")
+
 /** Deterministic scoring result for one MusicBrainz candidate. */
 internal data class ScoredMbCandidate(
     val candidate: MbReleaseCandidate,
@@ -336,16 +344,12 @@ internal object HopMusicBrainzMatcher {
                 back500 = t500 ?: t250
             }
             if ("medium" in types && t500 != null) {
-                if (releaseIsVerifiedVinyl && !comment.contains("cd") && !comment.contains("cassette")) {
-                    val mentionsLabel = comment.contains("label") || comment.contains("side a") || comment.contains("side b") ||
-                        comment.contains("side 1") || comment.contains("side 2") || comment.contains("vinyl")
-                    if (mentionsLabel) {
-                        if (labelA == null && (comment.contains("side a") || comment.contains("side 1") || comment.contains("a-side"))) {
-                            labelA = t500
-                        } else if (labelB == null && (comment.contains("side b") || comment.contains("side 2") || comment.contains("b-side"))) {
-                            labelB = t500
-                        }
-                    }
+                if (releaseIsVerifiedVinyl && img["approved"] == true && "front" !in types && "back" !in types &&
+                    !otherMedium.containsMatchIn(comment) && ("label" in comment || "label" in types)) {
+                    val a = labelSideA.containsMatchIn(comment)
+                    val b = labelSideB.containsMatchIn(comment)
+                    if (a && !b && labelA == null) labelA = t500
+                    if (b && !a && labelB == null) labelB = t500
                 } else if (!releaseIsVerifiedVinyl && !comment.contains("vinyl") && !comment.contains("cassette") && cdDisc == null) {
                     cdDisc = t500
                 } else if (comment.contains("cassette") || comment.contains("tape")) {

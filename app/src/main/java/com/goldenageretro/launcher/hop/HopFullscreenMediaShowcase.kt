@@ -50,6 +50,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -477,8 +479,15 @@ private fun HopShowcaseStage(
     // Authentic sharp-cornered jacket/case geometry avoids HWUI 3D-perspective rounded-rect CPU path tessellation
     // spikes near 90°/270° (`RenderThread` 100% -> <20%, p99 650ms -> ~6ms!).
     val itemShape = if (isRoundDisc) CircleShape else RectangleShape
-    Box(
-        modifier
+    val discSize = Modifier.layout { measurable, constraints ->
+        val side = (minOf(constraints.maxWidth, constraints.maxHeight) * if (showcaseSpin) .85f else .92f)
+            .toInt().coerceAtLeast(1)
+        val disc = measurable.measure(androidx.compose.ui.unit.Constraints.fixed(side, side))
+        layout(side, side) { disc.place(0, 0) }
+    }
+    val vinyl = inspectMedia && deckMode == HopDeckMode.VINYL
+    val view = remember(album.key, vinyl) { VinylInspection() }
+    val gestures = if (vinyl) Modifier.inspectPressedDisc(view) else Modifier
             .pointerInput(album.key) {
                 var accum = 0f
                 detectHorizontalDragGestures(
@@ -492,6 +501,9 @@ private fun HopShowcaseStage(
                     onDragCancel = onCancelTilt,
                 )
             }
+    Box(
+        modifier.then(if (vinyl) Modifier.clipToBounds() else Modifier)
+            .then(gestures)
             .clickable(onClick = onCommitFlip),
         contentAlignment = Alignment.Center,
     ) {
@@ -499,16 +511,40 @@ private fun HopShowcaseStage(
         if (showcaseSpin && showcaseTier == HopShowcaseTier.FULL_SPOTLIGHT) {
             HopShowcasePedestalFloor(getRotY = getRotY, getBobPx = getBobPx, modifier = Modifier.fillMaxSize())
         }
+        if (vinyl) {
+            // The narrow pressed edge is a second, offset layer behind both faces.
+            Box(
+                discSize
+                    .graphicsLayer {
+                        val pose = view.pose
+                        val pitch = pose.pitch + if (showcaseSpin) getTiltX() else 0f
+                        val angle = safeShowcaseRotationY(getRotY() + pose.yaw)
+                        val depth = size.width * .009f * pose.zoom
+                        translationX = pose.pan.x * size.width + depth * abs(sin(Math.toRadians(angle.toDouble()))).toFloat()
+                        translationY = pose.pan.y * size.height + (if (showcaseSpin) getBobPx() else 0f) +
+                            depth * abs(sin(Math.toRadians(pitch.toDouble()))).toFloat()
+                        rotationX = pitch
+                        rotationY = angle
+                        scaleX = pose.zoom
+                        scaleY = pose.zoom
+                        cameraDistance = 22f * density
+                    }.background(Brush.verticalGradient(listOf(Color(0xFF141316), Color(0xFF77767A), Color.Black)), CircleShape),
+            )
+        }
         // 2. Pure hardware-quad 3D spinning Album / CD / Cassette (`HOP-PERF-001` & `HOP-PERF-006`):
         //    zero perspective rounded-rect clip tessellation and singularity clamping around 90° / 270°.
         Box(
-            Modifier
+            (if (vinyl) discSize else Modifier
                 .fillMaxHeight(if (showcaseSpin) 0.80f else 0.94f)
-                .aspectRatio(coverAspect, matchHeightConstraintsFirst = true)
+                .aspectRatio(coverAspect, matchHeightConstraintsFirst = true))
                 .graphicsLayer {
-                    translationY = if (showcaseSpin) getBobPx() else 0f
-                    rotationX = if (showcaseSpin) getTiltX() else 0f
-                    rotationY = safeShowcaseRotationY(getRotY())
+                    val pose = view.pose
+                    translationX = pose.pan.x * size.width
+                    translationY = pose.pan.y * size.height + if (showcaseSpin) getBobPx() else 0f
+                    scaleX = pose.zoom
+                    scaleY = pose.zoom
+                    rotationX = pose.pitch + if (showcaseSpin) getTiltX() else 0f
+                    rotationY = safeShowcaseRotationY(getRotY() + pose.yaw)
                     cameraDistance = 22f * density
                 }
                 .then(if (isRoundDisc) Modifier.clip(itemShape) else Modifier)
@@ -520,7 +556,10 @@ private fun HopShowcaseStage(
         ) {
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
-                    alpha = if (isBackNow()) 0f else 1f
+                    rotationZ = view.pose.twist
+                    alpha = if (vinyl) {
+                        if (cos(Math.toRadians((getRotY() + view.pose.yaw).toDouble())) < 0) 0f else 1f
+                    } else if (isBackNow()) 0f else 1f
                 },
             ) {
                 // Static hardware layer caches cover/vector face ONCE into a GPU texture so 3D rotation
@@ -536,7 +575,10 @@ private fun HopShowcaseStage(
             Box(
                 Modifier.fillMaxSize().graphicsLayer {
                     rotationY = 180f
-                    alpha = if (isBackNow()) 1f else 0f
+                    rotationZ = -view.pose.twist
+                    alpha = if (vinyl) {
+                        if (cos(Math.toRadians((getRotY() + view.pose.yaw).toDouble())) < 0) 1f else 0f
+                    } else if (isBackNow()) 1f else 0f
                 },
             ) {
                 // Static hardware layer caches back-cover tracklist glyphs ONCE (fixes 100% RenderThread / GL atlas thrash!).
@@ -548,7 +590,14 @@ private fun HopShowcaseStage(
                     }
                 }
             }
-            HopShowcaseSurfaceReflections(
+            if (vinyl) {
+                Canvas(Modifier.fillMaxSize()) {
+                    drawVinylInspectionLight(
+                        getRotY() + view.pose.yaw,
+                        view.pose.pitch + if (showcaseSpin) getTiltX() else 0f,
+                    )
+                }
+            } else HopShowcaseSurfaceReflections(
                 getRotY = getRotY,
                 deckMode = deckMode,
                 showcaseActive = showcaseSpin,
@@ -559,6 +608,14 @@ private fun HopShowcaseStage(
         // 3. Volumetric overhead museum spotlight washing DOWN ON TOP OF the spinning collectible!
         if (showcaseSpin && showcaseTier == HopShowcaseTier.FULL_SPOTLIGHT) {
             HopShowcaseOverheadLightVeil(modifier = Modifier.fillMaxSize())
+        }
+        if (vinyl) {
+            Row(Modifier.align(Alignment.BottomStart), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CratePill("Zoom +", active = false) {
+                    view.pose = view.pose.adjust(Offset.Zero, 1.4f, 0f, true)
+                }
+                CratePill("Reset view", active = false) { view.pose = VinylPose() }
+            }
         }
     }
 }
@@ -761,13 +818,15 @@ private fun HopShowcasePhysicalMediaFace(
     when (deckMode) {
         HopDeckMode.VINYL -> {
             val sideTracks = if (isSideB && album.sideB.isNotEmpty()) album.sideB else album.sideA
-            val discImg = art.sprite(HopSprites.lpSpriteForTrackCount(sideTracks.size)) ?: art.sprite("record-lp.webp")
-            val realLabel = (if (isSideB) resolved.labelSideB ?: resolved.labelSideA else resolved.labelSideA)
-                ?: resolved.cdDiscArt
-                ?: cover
+            val shape = art.manifest.lp
+            val bands = remember(sideTracks, shape) {
+                GrooveBand.compute(shape, false, 0.0, 0, sideTracks.size, sideTracks.map { it.durationSeconds })
+            }
+            val realLabel = resolved.vinylLabel(isSideB)
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                if (discImg != null) {
-                    Image(discImg, contentDescription = album.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Image(HopVinylSurface.pressed, contentDescription = album.title, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                Canvas(Modifier.fillMaxSize()) {
+                    drawTrackBreaks(bands, shape, center, size.minDimension * .5f)
                 }
                 if (realLabel != null) {
                     // Authentic verified circular vinyl center paper label with punched center spindle hole!
@@ -789,22 +848,17 @@ private fun HopShowcasePhysicalMediaFace(
                         )
                     }
                 } else {
-                    // Authentic 33⅓ RPM center paper label fallback (crimson-gold GoldenAge Records pressing)
-                    Box(
-                        Modifier
-                            .fillMaxSize(0.355f)
-                            .clip(CircleShape)
-                            .background(Brush.radialGradient(listOf(Color(0xFFC94432), Color(0xFF9C291C))))
-                            .border(1.5.dp, ShowcaseGold.copy(alpha = 0.85f), CircleShape)
-                            .padding(10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            BasicText("GoldenAge Records", maxLines = 1, style = TextStyle(color = ShowcaseCream, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif))
-                            BasicText(if (isSideB) "33⅓ RPM · SIDE B" else "33⅓ RPM · SIDE A", maxLines = 1, style = TextStyle(color = ShowcaseGold, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold))
-                            Box(Modifier.padding(vertical = 4.dp).width(16.dp).aspectRatio(1f).clip(CircleShape).background(Color(0xFF0A0806)).border(1.dp, Color(0xFF555048), CircleShape))
-                            BasicText(album.title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = ShowcaseCream, fontSize = 10.sp, fontWeight = FontWeight.SemiBold))
-                        }
+                    val measurer = rememberTextMeasurer()
+                    Canvas(Modifier.fillMaxSize(.355f)) {
+                        val r = size.minDimension * .5f
+                        drawCircle(Brush.radialGradient(listOf(Color(0xFFC94432), Color(0xFF9C291C))), r)
+                        drawCircle(ShowcaseGold, r * .96f, style = Stroke(r * .019f))
+                        drawCircle(Color(0xFF0A0806), r * .095f)
+                        drawCircle(Color(0xFF555048), r * .095f, style = Stroke(r * .013f))
+                        drawPaperText(measurer, "GoldenAge Records", center, r, -.48f, .137f, ShowcaseCream)
+                        drawPaperText(measurer, if (isSideB) "33⅓ RPM · SIDE B" else "33⅓ RPM · SIDE A",
+                            center, r, -.25f, .117f, ShowcaseGold)
+                        drawPaperText(measurer, album.title, center, r, .41f, .132f, ShowcaseCream, lines = 2)
                     }
                 }
             }

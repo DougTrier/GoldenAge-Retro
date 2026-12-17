@@ -133,7 +133,9 @@ internal class HopTurntable(
     val tapeMachine = HopTapeMachine()
     /** Adaptive frame-pacing & visual fidelity governor with hysteresis (`HOP-PERF-001..002`). */
     val performanceGovernor = HopPerformanceGovernor(settings.qualityMode)
-    /** Normalized optical stroboscopic dot phases [0, 1) for the 4 authentic beveled platter bands (+6%, +3.3%, 0%, -3.3%). */
+    var needleCamera by mutableStateOf(false)
+
+    /** Optical dot phases for the four mirror rows (+6.4%, +3.3%, 0%, -3.3%). */
     var strobePhase = 0.0
         private set
     var strobePhasePlus6 = 0.0
@@ -312,23 +314,23 @@ internal class HopTurntable(
             playWhenReady = false
             if (allowed) start()
         }
-        // Optical stroboscopic dot drift under the 60 Hz neon lamp across all 4 beveled platter rows:
-        // At 0.0% pitch, the center 0% row freezes still while +6%/+3.3% drift CCW and -3.3% drifts CW (opposite)!
+        // Model the apparent drift between flashes without flashing the player's screen.
+        // At 0.0% pitch, the center 0% row freezes still while +6.4%/+3.3% drift CCW and -3.3% drifts CW (opposite)!
         val nominal = nominalRate
         strobeLocked = StrobePhysics.isLocked(motor, state.rate, nominal)
         if (elapsed > 0f) {
             val dt = elapsed.toDouble()
             strobePhase = StrobePhysics.advancePhase(
-                strobePhase, StrobePhysics.bandDriftRatio(state.rate, nominal, StrobePhysics.TARGET_NOMINAL), dt, 1.0,
+                strobePhase, StrobePhysics.bandDriftRatio(state.rate, nominal, StrobePhysics.TARGET_NOMINAL), dt, platterRpm.perMinute,
             )
             strobePhasePlus6 = StrobePhysics.advancePhase(
-                strobePhasePlus6, StrobePhysics.bandDriftRatio(state.rate, nominal, StrobePhysics.TARGET_PLUS_6), dt, 1.25,
+                strobePhasePlus6, StrobePhysics.bandDriftRatio(state.rate, nominal, StrobePhysics.TARGET_PLUS_6), dt, platterRpm.perMinute,
             )
             strobePhasePlus33 = StrobePhysics.advancePhase(
-                strobePhasePlus33, StrobePhysics.bandDriftRatio(state.rate, nominal, StrobePhysics.TARGET_PLUS_33), dt, 1.25,
+                strobePhasePlus33, StrobePhysics.bandDriftRatio(state.rate, nominal, StrobePhysics.TARGET_PLUS_33), dt, platterRpm.perMinute,
             )
             strobePhaseMinus33 = StrobePhysics.advancePhase(
-                strobePhaseMinus33, StrobePhysics.bandDriftRatio(state.rate, nominal, StrobePhysics.TARGET_MINUS_33), dt, 1.25,
+                strobePhaseMinus33, StrobePhysics.bandDriftRatio(state.rate, nominal, StrobePhysics.TARGET_MINUS_33), dt, platterRpm.perMinute,
             )
         }
         return state

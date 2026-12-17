@@ -723,8 +723,8 @@ private fun DrawScope.drawPlatterStrobeAndSheen(scene: HopScene) {
     )
 
     // Physical platter turns drive the spinning dots around the rim; inside the directional orange-red strobe beam
-    // (138 deg), real 60 Hz stroboscopic optics illuminate all 4 bevel rows independently:
-    // outer +6% & upper-mid +3.3% drift CCW, bold center 0% row freezes DEAD STILL, and inner -3.3% drifts CW!
+    // (138 deg), simulated stroboscopic optics illuminate all 4 bevel rows independently:
+    // outer +6.4% & upper-mid +3.3% drift CCW, bold center 0% row freezes DEAD STILL, and inner -3.3% drifts CW!
     val physicalTurns = table.platterDegrees(scene.state, scene.nowNanos) / 360.0
     val physMain = ((physicalTurns * StrobePhysics.MAIN_DOT_COUNT) % 1.0 + 1.0) % 1.0
     val physFine = ((physicalTurns * StrobePhysics.FINE_DOT_COUNT) % 1.0 + 1.0) % 1.0
@@ -894,32 +894,24 @@ private fun DrawScope.drawRecord(scene: HopScene) {
 
     val at = Offset(rawAt.x.roundToInt().toFloat(), rawAt.y.roundToInt().toFloat())
     val isSingle = table.format == HopFormat.SINGLE
-    val band = table.grooveBand
-    val useProportional = !isSingle && band.hasProportionalBands
-    val usesBakedRings = !isSingle && (band.usesBakedRings || useProportional)
-    val discSprite = when {
-        isSingle -> shape.sprite
-        useProportional -> "vinyl-gloss-blank.webp"
-        else -> HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
-    }
-    val discImg = scene.art.sprite(discSprite) ?: scene.art.sprite(shape.sprite)
+    val discImg = if (isSingle) scene.art.sprite(shape.sprite) else HopVinylSurface.pressed
     val showSpindle = arrival >= 0.94f
     val holeR = (if (isSingle) shape.holeRadius else shape.holeRadius.coerceAtLeast(3.8f)) * layout.scale
     if (!showSpindle) {
         OverheadHolePath.reset()
         OverheadHolePath.addOval(Rect(at.x - holeR, at.y - holeR, at.x + holeR, at.y + holeR))
         clipPath(OverheadHolePath, clipOp = ClipOp.Difference) {
-            drawOverheadDiscBody(scene, playing, shape, at, halfPx, angle, isSingle, useProportional, usesBakedRings, discImg)
+            drawOverheadDiscBody(scene, shape, at, halfPx, angle, discImg)
             rotate(angle, at) { drawLabel(scene, playing, shape, at, playing.isSideB, showSpindle = false) }
         }
         drawCircle(Color(0xFF14110E).copy(alpha = 0.85f), holeR, at, style = Stroke(width = (1.4f * layout.scale).coerceAtLeast(1f)))
     } else {
-        drawOverheadDiscBody(scene, playing, shape, at, halfPx, angle, isSingle, useProportional, usesBakedRings, discImg)
+        drawOverheadDiscBody(scene, shape, at, halfPx, angle, discImg)
         rotate(angle, at) { drawLabel(scene, playing, shape, at, playing.isSideB, showSpindle = true) }
     }
     // Subtle micro-shimmer & warm lamp rim catchlight (restraint-tuned when real studio-gloss vinyl sprites are active).
     val sheen = Color.White
-    if (!usesBakedRings) {
+    if (isSingle) {
         val shimmer = 0.015f * sin((scene.nowNanos / 1e9) * 14.0).toFloat() * if (table.motor) 1f else 0f
         drawCircle(
             Brush.sweepGradient(
@@ -1135,7 +1127,7 @@ private fun DrawScope.drawLabel(
     val scale = scene.layout.scale
     val radius = (shape.labelRadius + 0.6f) * scale
     val info = playing.info
-    val verifiedLabel = if (info?.isVerifiedVinylLabel == true) info.labelArt else null
+    val verifiedLabel = if (info?.isVerifiedVinylLabel == true && displaySideB == playing.isSideB) info.labelArt else null
     if (verifiedLabel != null) {
         // Verified exact-release vinyl Side A/B center label scan (clipped concentrically around spindle).
         val labelClip = Path().apply {
@@ -1179,41 +1171,15 @@ private fun DrawScope.drawLabel(
 
 private fun DrawScope.drawOverheadDiscBody(
     scene: HopScene,
-    playing: HopNowPlaying,
     shape: RecordShape,
     at: Offset,
     halfPx: Float,
     angle: Float,
-    isSingle: Boolean,
-    useProportional: Boolean,
-    usesBakedRings: Boolean,
     discImg: ImageBitmap?,
 ) {
     val layout = scene.layout
-    val band = scene.table.grooveBand
-    if (usesBakedRings) {
-        discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
-        if (useProportional) {
-            for (divR in band.dividers) {
-                val rPx = divR * layout.scale
-                drawCircle(Color(0xFF0A0908).copy(alpha = 0.80f), rPx, at, style = Stroke(width = 3.0f * layout.scale))
-                drawCircle(Color.White.copy(alpha = 0.22f), rPx + 1.6f * layout.scale, at, style = Stroke(width = 0.7f * layout.scale))
-                drawCircle(Color.White.copy(alpha = 0.14f), rPx - 1.6f * layout.scale, at, style = Stroke(width = 0.6f * layout.scale))
-            }
-        }
-    } else {
-        rotate(angle, at) {
-            discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
-        }
-        for (divR in band.dividers) {
-            drawCircle(
-                Color.White.copy(alpha = 0.085f),
-                radius = divR * layout.scale,
-                center = at,
-                style = Stroke(width = 1.6f * layout.scale),
-            )
-        }
-    }
+    discImg?.let { sprite(it, Rect(at.x - halfPx, at.y - halfPx, at.x + halfPx, at.y + halfPx)) }
+    drawTrackBreaks(scene.table.grooveBand, shape, at, halfPx)
     val tier = scene.table.performanceGovernor.activeProfile.reflectionTier
     if (tier != HopReflectionTier.LOW) {
         with(HopLowAngleStage) {
@@ -1224,10 +1190,10 @@ private fun DrawScope.drawOverheadDiscBody(
                 angleDeg = angle,
                 strokeScale = layout.scale * 0.48f,
                 includeSpecks = tier == HopReflectionTier.FULL,
+                surfaceDetail = HopVinylSurface.detail(scene.state.rate),
             )
         }
     }
-    if (playing.track.title.isEmpty() && isSingle) Unit
 }
 
 private fun DrawScope.drawSleeve(scene: HopScene, playing: HopNowPlaying, centre: DeckPoint, half: Float, alpha: Float) {

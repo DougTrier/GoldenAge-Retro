@@ -418,6 +418,15 @@ the needle stays in frame and the pitch and transport controls remain accessible
 Check that the rim clears the lamp before, during and after playback.
 At the start of each side, check that the needle drops between the lip and first groove.
 Select a later track and verify it goes straight to its own band. Check manual cue and resume separately.
+Check Needle with the arm raised and lowered. The reflected cartridge must end at the vinyl edge.
+In the dual-screen Showcase, check both sides of a long album title, tilt, zoom, pan and reset.
+Check that a missing Side B scan uses the paper label even when Side A and a CD face exist.
+The physical strobe reference is the [SL-1200G operating manual, page 24](https://www.technics.com/content/dam/Panasonic/au/en/PDF/Operating-Instructions-SL-1200G.pdf#page=24).
+The simulation uses relative dot motion without flashing the screen.
+
+The needle camera uses an original AI-generated transparent cartridge illustration in
+`app/src/main/assets/the-hop/low-angle/needle.png`. The app draws the platter, reflection
+and lighting. The third-party turntable models reviewed during development are excluded.
 
 ## Pocket Watch release qualification
 

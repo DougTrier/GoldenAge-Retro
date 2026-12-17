@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.hop
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import kotlin.math.abs
 import org.junit.Assert.assertArrayEquals
@@ -196,7 +197,32 @@ class HopTest {
         }
     }
 
+    @Test fun vinylInspectionClampsTheViewAndFitsBothLabelLines() {
+        for (r in listOf(36f, 72f, 256f, 720f)) {
+            for ((y, height) in listOf(-.48f to .21f, -.25f to .21f, .41f to .42f)) {
+                val width = labelChord(r, y * r, height * r)
+                assertTrue(width > r)
+                assertTrue(kotlin.math.hypot(width * .5f, r * (abs(y) + height * .5f)) <= r * .901f)
+            }
+        }
+        val tilted = VinylPose().adjust(Offset(5f, -5f), 1f, 0f, false)
+        assertEquals(52f, tilted.pitch, .001f)
+        assertEquals(60f, tilted.yaw, .001f)
+        val zoom = tilted.adjust(Offset(-8f, 8f), 7f, 380f, true)
+        assertEquals(3f, zoom.zoom, .001f)
+        assertEquals(20f, zoom.twist, .001f)
+        assertEquals(Offset(-.9f, .9f), zoom.pan)
+        assertEquals(Offset.Zero, zoom.adjust(Offset.Zero, .1f, 0f, true).pan)
+        assertEquals(zoom, zoom.adjust(Offset.Zero, Float.NaN, 0f, true))
+    }
+
     @Test fun strobePhysicsFreezesAtNominalSpeedAndDriftsOffSync() {
+        assertEquals(.064, StrobePhysics.TARGET_PLUS_6, 1e-9)
+        for (target in listOf(.064, .033, 0.0, -.033)) {
+            assertEquals(0.0, StrobePhysics.bandDriftRatio(1.0 + target, 1.0, target), 1e-9)
+        }
+        assertEquals(.4, StrobePhysics.advancePhase(0.0, .01, 1.0, 100.0 / 3), 1e-9)
+        assertEquals(.54, StrobePhysics.advancePhase(0.0, .01, 1.0, 45.0), 1e-9)
         assertEquals(0.0, StrobePhysics.driftRatio(1.0, 1.0), 1e-9)
         assertTrue(StrobePhysics.isLocked(motorOn = true, actualRate = 1.0, nominalRate = 1.0))
         assertFalse(StrobePhysics.isLocked(motorOn = false, actualRate = 1.0, nominalRate = 1.0))

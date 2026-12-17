@@ -119,6 +119,7 @@ internal object HopSprites {
         "lens-cue.webp", "lamp-amber.webp", "lamp-off.webp", "lamp-red.webp", "sleeve-kraft.webp", "sleeve-black.webp",
         "crate.webp", "sleeve-goldenage-1.webp", "sleeve-goldenage-2.webp", "sleeve-goldenage-3.webp",
         "low-angle/chassis.webp", "low-angle/dustcover.webp", "low-angle/platter.webp", "low-angle/lp.webp",
+        "low-angle/needle.png",
         "low-angle/single.webp", "low-angle/spindle.webp", "low-angle/adapter45.webp", "low-angle/arm.webp",
         "low-angle/gimbal.webp", "low-angle/cue-lever.webp", "low-angle/reflection.webp", "low-angle/label-blank.webp",
         "low-angle/power-off.webp", "low-angle/power-on.webp", "low-angle/btn-sub.webp",
@@ -152,6 +153,7 @@ internal object HopSprites {
         val manifest = runCatching {
             context.assets.open("$FOLDER/manifest.json").bufferedReader().use { HopManifest.parse(it.readText()) }
         }.getOrNull() ?: return@withContext null
+        HopVinylSurface.pressed // Pre-warm the shared static lacquer on the IO dispatcher.
         val sprites = NAMES.mapNotNull { name -> sprite(context, name)?.let { name to it } }.toMap()
         if ("deck.webp" !in sprites || "tonearm.webp" !in sprites) null else HopArt(manifest, sprites)
     }

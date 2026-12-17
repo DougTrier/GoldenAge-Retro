@@ -418,6 +418,9 @@ internal fun HopVinylCloseUpOverlay(
             CratePill(if (armRaised) "▼ Arm" else "▲ Arm", active = !armRaised) { onDeckControl(HopControl.CUE) }
             CratePill("↻ Flip $sideChar", active = table.record?.isSideB == true, onClick = onFlipVinylSide)
             CratePill(if (is45) "45" else "33⅓", active = is45) { onDeckControl(if (is45) HopControl.SPEED_33 else HopControl.SPEED_45) }
+            CratePill("Needle", active = table.needleCamera) {
+                table.needleCamera = !table.needleCamera
+            }
             CratePill("Overhead", active = false) { table.updateSettings(table.settings.copy(lowAngleView = false)) }
         }
         CratePill(if (expanded) "▴" else "▾", active = false) { expanded = !expanded }

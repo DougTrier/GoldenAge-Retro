@@ -653,6 +653,15 @@ private fun DrawScope.drawInspectedRigidSleeve(
                     val r = discRadius.roundToInt()
                     drawImage(discBmp, IntOffset.Zero, IntSize(discBmp.width, discBmp.height), IntOffset(-r, -r), IntSize(r * 2, r * 2))
                 }
+                // The jacket shades the grooves except for a narrow catchlight.
+                drawCircle(Color(0x75020409), discRadius * .995f, Offset.Zero)
+                drawCircle(
+                    Brush.sweepGradient(
+                        0f to Color.Transparent, .073f to Color.Transparent, .096f to Color(0x3BD9E8FF),
+                        .111f to Color.Transparent, 1f to Color.Transparent, center = Offset.Zero,
+                    ),
+                    discRadius * .968f, Offset.Zero,
+                )
                 val lr = discRadius * 0.335f
                 drawCircle(Color(0xFFC85A43), lr, Offset.Zero)
                 drawCircle(Color(0xFFF4EBD6).copy(alpha = 0.55f), lr * 0.90f, Offset.Zero, style = Stroke(1.5f))

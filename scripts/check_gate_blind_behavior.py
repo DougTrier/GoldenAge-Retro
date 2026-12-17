@@ -45,10 +45,13 @@ TURNTABLE_REPLAYS = {
     "com.goldenageretro.launcher.hop.HopTest": (
         "deckPitchStaysOnTheClearStripAndReceivesTouchesAcrossTheTrack",
         "firstTrackDropsInsideTheLipAndGlidesToTheGrooveOnlyAtSideStart",
+        "vinylInspectionClampsTheViewAndFitsBothLabelLines",
+        "strobePhysicsFreezesAtNominalSpeedAndDriftsOffSync",
     ),
     "com.goldenageretro.launcher.hop.HopArtworkAbuseTest": (
         "closeUpLampClearsThePlatterAndStaysWithinTheDeck",
         "projectedDiamondLandsBetweenTheOuterGrooveAndTheLip",
+        "vinylLabelsRequireCorrectSideEditionAndMedium",
         "closeUpArmParksLevelAndTravelsContinuouslyOnBothFormats",
         "lowAngleTonearmInverseKinematicsTracksMonotonicallyFromRestToInnerGroove",
     ),
