@@ -49,33 +49,59 @@ class ForensicPersistenceBehavioralRegressionTest {
                 ancestors = listOf("images", "PSX"),
             ),
         )
+        assertTrue(
+            "nested contextual media subfolder (e.g. psx/media/images/Game.chd) MUST be inspected before pruning",
+            PartitionedFolderWalker.shouldKeepContextualMediaDir(
+                fileNames = emptyList(),
+                subDirNames = listOf("images"),
+                ancestors = listOf("media", "PSX"),
+            ),
+        )
+        assertFalse(
+            "nested contextual media subfolder is not immediately a direct game or ordinary subdir",
+            PartitionedFolderWalker.hasDirectGameOrOrdinarySubdir(
+                fileNames = emptyList(),
+                subDirNames = listOf("images"),
+                ancestors = listOf("media", "PSX"),
+            ),
+        )
+        assertTrue(
+            "ordinary child subfolder inside media is immediately kept",
+            PartitionedFolderWalker.hasDirectGameOrOrdinarySubdir(
+                fileNames = emptyList(),
+                subDirNames = listOf("DISC"),
+                ancestors = listOf("media", "PSX"),
+            ),
+        )
         assertFalse(
             "pure EmulationStation images folder containing only PNG/JPG/XML is still pruned",
             PartitionedFolderWalker.shouldKeepContextualMediaDir(
-                fileNames = listOf("MetalGear-image.png", "Other-thumb.jpg", "readme.txt"),
-                subDirNames = listOf("thumbnails"),
+                fileNames = listOf("MetalGear-image.png", "Other-thumb.jpg"),
+                subDirNames = listOf("boxart"),
                 ancestors = listOf("images", "PSX"),
-            ).let { keep ->
-                // Note: `thumbnails` is not in PRUNED_MEDIA_DIRS, test pure media subdir `boxart` below.
-                PartitionedFolderWalker.shouldKeepContextualMediaDir(
-                    fileNames = listOf("MetalGear-image.png", "Other-thumb.jpg"),
-                    subDirNames = listOf("boxart"),
-                    ancestors = listOf("images", "PSX"),
-                )
-            },
+            ),
         )
     }
 
     /**
-     * INV-FA-02 & INV-FA-03: LibraryClear exposes a distinct Partial outcome and journals
-     * manual-mapping inverses durably with a pending marker before mutation so repeated clears
-     * coalesce into the standing baseline and interrupted clears remain undoable.
+     * INV-FA-02, INV-FA-03 & INV-5D-01: LibraryClear exposes distinct Partial and PartialRestored outcomes so
+     * repeat clears coalesce onto the standing baseline and a removed mapped root never strands unrelated games
+     * during atomic Undo.
      */
-    @Test fun fa02_fa03_libraryClearDeclaresPartialOutcomeAndCoalescingContract() {
+    @Test fun fa02_fa03_fd01_libraryClearAndUndoPreserveUnaffectedChoicesWhenRootRemoved() {
         val partial: LibraryClearResult = LibraryClearResult.Partial
         val cleared: LibraryClearResult = LibraryClearResult.Cleared
         val failed: LibraryClearResult = LibraryClearResult.Failed
         assertFalse(partial == cleared)
         assertFalse(partial == failed)
+
+        val fullUndo: LibraryUndoResult = LibraryUndoResult.Restored
+        val partialUndo = LibraryUndoResult.PartialRestored(restoredMappings = 1, skippedIneligibleMappings = 1)
+        val nothing: LibraryUndoResult = LibraryUndoResult.NothingToUndo
+        val undoFailed: LibraryUndoResult = LibraryUndoResult.Failed
+        assertFalse(partialUndo == fullUndo)
+        assertFalse(partialUndo == nothing)
+        assertFalse(partialUndo == undoFailed)
+        assertTrue(partialUndo.skippedIneligibleMappings == 1)
     }
 }

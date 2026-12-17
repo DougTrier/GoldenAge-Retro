@@ -791,14 +791,16 @@ internal fun ColumnScope.Voice(theme: Theme, view: AndroidBbs.View, onChanged: (
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(gap / 3)) {
         view.messages.forEach { message ->
-            Boxed(theme, Modifier.fillMaxWidth()) {
-                Term("${message.name}  ${message.number}  ${DateFormat.getDateTimeInstance(DateFormat.SHORT,
-                    DateFormat.SHORT).format(Date(message.at))}  " +
-                    "${message.durationMs / 1000 / 60}:${"%02d".format(message.durationMs / 1000 % 60)}", theme)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
-                    PlayButton(theme, message.audio)
-                    TermButton(stringResource(R.string.bbs_delete), theme) { act { AndroidBbs.deleteMessage(context,
-                        message.fingerprint) } }
+            androidx.compose.runtime.key(message.fingerprint) {
+                Boxed(theme, Modifier.fillMaxWidth()) {
+                    Term("${message.name}  ${message.number}  ${DateFormat.getDateTimeInstance(DateFormat.SHORT,
+                        DateFormat.SHORT).format(Date(message.at))}  " +
+                        "${message.durationMs / 1000 / 60}:${"%02d".format(message.durationMs / 1000 % 60)}", theme)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(gap / 2)) {
+                        PlayButton(theme, message.audio)
+                        TermButton(stringResource(R.string.bbs_delete), theme) { act { AndroidBbs.deleteMessage(context,
+                            message.fingerprint) } }
+                    }
                 }
             }
         }

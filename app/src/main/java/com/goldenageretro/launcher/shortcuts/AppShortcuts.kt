@@ -494,7 +494,7 @@ internal class PinShortcutActivity : ComponentActivity() {
         if (serial < 0L) { finish(); return }
         val pkg = info.`package`
         val label = GameShortcuts.label(info)
-        val appLabel = resolveAppLabel(pkg)
+        val appLabel = resolveAppLabel(pkg, info.userHandle)
         val shortcut = GameShortcut(pkg, info.id, serial, label)
         val pending = PendingPinShortcut(shortcut, appLabel, pkg in GameShortcuts.PROVIDERS)
         val appContext = applicationContext
@@ -535,8 +535,10 @@ internal class PinShortcutActivity : ComponentActivity() {
         }
     }
 
-    private fun resolveAppLabel(packageName: String): String = runCatching {
-        packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
+    private fun resolveAppLabel(packageName: String, user: android.os.UserHandle): String = runCatching {
+        val appInfo = getSystemService(LauncherApps::class.java)?.getApplicationInfo(packageName, 0, user)
+            ?: packageManager.getApplicationInfo(packageName, 0)
+        packageManager.getApplicationLabel(appInfo).toString()
             .trim().take(120).ifEmpty { packageName }
     }.getOrDefault(packageName)
 }

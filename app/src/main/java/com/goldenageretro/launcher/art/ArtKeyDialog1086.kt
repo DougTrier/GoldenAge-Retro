@@ -104,6 +104,7 @@ internal fun KeyedArtKeyDialog(theme: Theme, art: KeyedArt, onClose: (Boolean) -
     var observed by remember { mutableStateOf<UserKeyLogin.Observed?>(null) }
     var account by remember { mutableStateOf("") }
     var key by remember { mutableStateOf("") }
+    var formRev by remember { mutableStateOf(0L) }
     // Checking until the vault answers, so a press before then is never silently dropped.
     var status by remember { mutableStateOf(KeyStatus.Checking) }
     LaunchedEffect(login) {
@@ -117,13 +118,14 @@ internal fun KeyedArtKeyDialog(theme: Theme, art: KeyedArt, onClose: (Boolean) -
         val typedAccount = account.trim()
         val typed = key.trim()
         if (!art.validEntry(typedAccount, typed)) { status = KeyStatus.BadEntry; return }
+        val ticket = formRev
         status = KeyStatus.Checking
         scope.launch {
             val checked = withContext(Dispatchers.IO) { art.check(AppProviderPauses.client(context), typedAccount, typed) }
-            status = when (checked) {
+            val nextStatus = when (checked) {
                 is RaResult.Ok -> if (login.save(expected, typedAccount.ifEmpty { context.getString(art.name) }, typed)
                     is CredentialResult.Success) {
-                    key = ""
+                    if (ticket == formRev) key = ""
                     com.goldenageretro.launcher.transfer.AccountArrivals.arrived()
                     (login.observe() as? CredentialResult.Success)?.value?.let { observed = it }
                     KeyStatus.Kept
@@ -131,17 +133,24 @@ internal fun KeyedArtKeyDialog(theme: Theme, art: KeyedArt, onClose: (Boolean) -
                 RaResult.WrongKey -> KeyStatus.WrongKey
                 RaResult.Unavailable -> KeyStatus.Unavailable
             }
+            if (ticket == formRev) status = nextStatus else if (status == KeyStatus.Checking) status = KeyStatus.Idle
         }
     }
     fun forget() {
+        if (status == KeyStatus.Checking) return
         val expected = observed ?: return
+        val ticket = ++formRev
         status = KeyStatus.Checking
         art.forgetKey()
         scope.launch {
             val result = login.forget(expected)
             if (result is CredentialResult.Success) com.goldenageretro.launcher.transfer.AccountArrivals.arrived()
             (login.observe() as? CredentialResult.Success)?.value?.let { observed = it }
-            status = if (result is CredentialResult.Success) KeyStatus.Forgotten else KeyStatus.StoreUnavailable
+            if (ticket == formRev) {
+                status = if (result is CredentialResult.Success) KeyStatus.Forgotten else KeyStatus.StoreUnavailable
+            } else if (status == KeyStatus.Checking) {
+                status = KeyStatus.Idle
+            }
         }
     }
     val name = stringResource(art.name)
@@ -152,10 +161,18 @@ internal fun KeyedArtKeyDialog(theme: Theme, art: KeyedArt, onClose: (Boolean) -
                 Copy(stringResource(R.string.keyed1086_key_title, name), theme, MetricRole.HEAD, ColorRole.ACCENT)
                 Copy(stringResource(art.about), theme, MetricRole.CAPTION, ColorRole.MUTED)
                 art.accountLabel?.let { label ->
-                    SignInField(theme, stringResource(label), account, secret = false) { account = it }
+                    SignInField(theme, stringResource(label), account, secret = false) {
+                        if (status != KeyStatus.Checking) {
+                            if (it != account) { account = it; key = ""; formRev++; if (status != KeyStatus.Idle) status = KeyStatus.Idle }
+                        }
+                    }
                 }
                 SignInField(theme, if (kept) stringResource(R.string.keyed1086_key_kept) else stringResource(art.keyLabel), key,
-                    secret = true) { key = it }
+                    secret = true) {
+                    if (status != KeyStatus.Checking) {
+                        key = it; formRev++; if (status != KeyStatus.Idle) status = KeyStatus.Idle
+                    }
+                }
                 Copy(when (status) {
                     KeyStatus.Idle -> stringResource(if (kept) R.string.keyed1086_has_key else R.string.keyed1086_no_key)
                     KeyStatus.Checking -> stringResource(R.string.scraper_checking)

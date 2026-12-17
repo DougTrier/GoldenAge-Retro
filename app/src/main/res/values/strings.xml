@@ -109,6 +109,9 @@ SPDX-License-Identifier: Apache-2.0
     <string name="clear_scan_active">A scan is still finishing. Try again in a moment.</string>
     <string name="clear_failed">The games database could not be cleared. Nothing was changed.</string>
     <string name="clear_undo">Undo</string>
+    <string name="clear_undone">Games database restored.</string>
+    <string name="clear_undone_partial">Games database and choices restored, except system fixes for removed or unavailable folders.</string>
+    <string name="clear_undo_failed">Could not undo the last clear. Nothing was changed.</string>
     <string name="manual">Manual</string>
     <string name="settings">Settings</string>
     <string name="library">Library</string>
@@ -496,6 +499,7 @@ SPDX-License-Identifier: Apache-2.0
         <item quantity="other">Saved %1$d files and the details from ScreenScraper.</item>
     </plurals>
     <string name="scrape_saved_details">Saved the details from ScreenScraper; it has no pictures for this game.</string>
+    <string name="scrape_saved_details_only">Saved the details from ScreenScraper.</string>
     <string name="scrape_no_system">ScreenScraper has no system for this game\'s platform.</string>
     <string name="scrape_no_file">This game\'s file cannot be reached right now.</string>
     <string name="scrape_not_found">ScreenScraper does not know this game by its file name.</string>

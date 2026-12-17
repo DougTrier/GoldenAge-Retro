@@ -75,21 +75,25 @@ internal fun NeedsReviewPanel(theme: Theme, review: NeedsReviewService, scans: L
 
     fun apply(message: String, files: List<String> = emptyList(), block: suspend () -> Result) {
         if (busy) return
+        busy = true
+        notice = null
         reads.retire()
         scope.launch {
-            busy = true; notice = null
-            when (val result = block()) {
-                is Result.Recorded -> {
-                    undo = ReviewUndoNotice(result.choice, message)
-                    openGroup = null; openFile = null
-                    // Said where the person is looking, then gone from the list; the scan applies it meanwhile.
-                    settled = settled.settle(files, message)
-                    rescan()
+            try {
+                when (val result = block()) {
+                    is Result.Recorded -> {
+                        undo = ReviewUndoNotice(result.choice, message)
+                        openGroup = null; openFile = null
+                        // Said where the person is looking, then gone from the list; the scan applies it meanwhile.
+                        settled = settled.settle(files, message)
+                        rescan()
+                    }
+                    is Result.Partial, Result.Conflict -> notice = res.getString(R.string.review_newer_choice)
+                    Result.Unavailable -> notice = res.getString(R.string.review_unavailable)
                 }
-                is Result.Partial, Result.Conflict -> notice = res.getString(R.string.review_newer_choice)
-                Result.Unavailable -> notice = res.getString(R.string.review_unavailable)
+            } finally {
+                busy = false
             }
-            busy = false
         }
     }
 
@@ -98,20 +102,23 @@ internal fun NeedsReviewPanel(theme: Theme, review: NeedsReviewService, scans: L
         Copy(message, theme, color = ColorRole.ACCENT)
         Action(res.getString(R.string.review_undo), theme) {
             if (busy) return@Action
+            busy = true
             reads.retire()
             scope.launch {
-                busy = true
-                when (val result = review.undo(choice)) {
-                    is Result.Recorded -> { undo = null; settled = ReviewSettled(); rescan(); readCurrent() }
-                    is Result.Partial -> {
-                        val left = result.total - result.undone
-                        notice = res.getQuantityString(R.plurals.review_undid_partial, left, result.undone, result.total, left)
-                        undo = null; settled = ReviewSettled(); rescan(); readCurrent()
+                try {
+                    when (val result = review.undo(choice)) {
+                        is Result.Recorded -> { undo = null; settled = ReviewSettled(); rescan(); readCurrent() }
+                        is Result.Partial -> {
+                            val left = result.total - result.undone
+                            notice = res.getQuantityString(R.plurals.review_undid_partial, left, result.undone, result.total, left)
+                            undo = null; settled = ReviewSettled(); rescan(); readCurrent()
+                        }
+                        Result.Conflict -> notice = res.getString(R.string.review_newer_choice)
+                        Result.Unavailable -> notice = res.getString(R.string.review_unavailable)
                     }
-                    Result.Conflict -> notice = res.getString(R.string.review_newer_choice)
-                    Result.Unavailable -> notice = res.getString(R.string.review_unavailable)
+                } finally {
+                    busy = false
                 }
-                busy = false
             }
         }
     }

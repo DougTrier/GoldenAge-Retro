@@ -262,8 +262,10 @@ internal fun AppActionsDialog(theme: Theme, modal: AppActionsModal, label: Strin
                     Action(stringResource(R.string.apps_actions_info), theme, compact = true) { onInfo(rendered) }
                     // Add to or Remove from Library, Uninstall and Store page (IMP-07.07, baseline 590).
                     AppLibraryActions(theme, modal.entry)
-                    // With an icon pack chosen: keep this app's own icon, or take the pack's (baseline 651, INV-87).
-                    com.goldenageretro.launcher.appearance.AppIconChoice(theme, modal.entry.component)
+                    // With an icon pack chosen: keep this app's own icon, or take the pack's (current profile only, INV-5D-12).
+                    if (modal.entry.user == android.os.Process.myUserHandle()) {
+                        com.goldenageretro.launcher.appearance.AppIconChoice(theme, modal.entry.component)
+                    }
                 }
             }
         })
@@ -355,8 +357,8 @@ internal sealed interface FocusReturn {
     class Tile(val key: String) : FocusReturn
 }
 
-/** A tile's stable key: its exact activity and profile, as the grid keys it. */
-internal fun tileKey(entry: AppEntry): String = entry.component.flattenToString() + "/" + entry.user.hashCode()
+/** A tile's stable key: its exact activity and profile serial, as the grid keys it (INV-5D-12). */
+internal fun tileKey(entry: AppEntry): String = entry.component.flattenToString() + "/" + entry.userSerial
 
 /**
  * A visible presentation value (badged label or icon, 258 C2) read off the main thread, or null when Android could not

@@ -128,9 +128,9 @@ internal sealed interface AppsReopen {
         override val key = "home"
     }
 
-    /** App actions for the app whose activity flattens to [component]. */
-    data class Actions(val component: String) : AppsReopen {
-        override val key get() = PREFIX + component
+    /** App actions for the app whose activity flattens to [component] in profile [userSerial] (INV-5D-12). */
+    data class Actions(val component: String, val userSerial: Long? = null) : AppsReopen {
+        override val key get() = if (userSerial != null) "$PREFIX$userSerial|$component" else PREFIX + component
     }
 
     companion object {
@@ -141,8 +141,40 @@ internal sealed interface AppsReopen {
             key == null -> null
             key == Sources.key -> Sources
             key == Home.key -> Home
-            key.startsWith(PREFIX) -> Actions(key.removePrefix(PREFIX))
+            key.startsWith(PREFIX) -> {
+                val body = key.removePrefix(PREFIX)
+                val sep = body.indexOf('|')
+                val parsedSerial = if (sep > 0) body.substring(0, sep).toLongOrNull() else null
+                if (parsedSerial != null) Actions(body.substring(sep + 1), parsedSerial) else Actions(body, null)
+            }
             else -> null
+        }
+
+        /**
+         * Resolves the exact [AppEntry] for a saved [Actions] reopen request without falling back across profiles:
+         * requires matching `(component, userSerial)` when serial is present, and refuses ambiguous legacy keys
+         * whenever multiple profiles expose the same component (INV-5D-12).
+         */
+        fun resolveTarget(apps: List<AppEntry>, wanted: Actions): AppEntry? =
+            resolveIdentityTarget(
+                items = apps,
+                componentOf = { it.component.flattenToString() },
+                serialOf = { it.userSerial },
+                wanted = wanted,
+            )
+
+        internal fun <T> resolveIdentityTarget(
+            items: List<T>,
+            componentOf: (T) -> String,
+            serialOf: (T) -> Long,
+            wanted: Actions,
+        ): T? {
+            val serial = wanted.userSerial
+            return if (serial != null) {
+                items.filter { componentOf(it) == wanted.component && serialOf(it) == serial }.singleOrNull()
+            } else {
+                items.filter { componentOf(it) == wanted.component }.singleOrNull()
+            }
         }
     }
 }

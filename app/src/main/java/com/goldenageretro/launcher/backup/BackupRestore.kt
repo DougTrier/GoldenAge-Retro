@@ -137,13 +137,22 @@ internal object BackupRestoreHandlers {
             val item = list.getJSONObject(index)
             val name = item.getString("name")
             val target = plan[index]
-            if (target.create) {
-                when (BackupCollectionWrites.create(context, name, item.optLong("position", index.toLong()), target.id)) {
-                    BackupCollectionWrites.Created.YES -> Unit
-                    // At the device's limit the rest are named as such, not as failures (INV-614).
-                    BackupCollectionWrites.Created.FULL -> { full++; continue }
-                    BackupCollectionWrites.Created.NO -> { failed++; continue }
+            when (target.action) {
+                Backups.CollectionPlanAction.CREATE -> {
+                    when (BackupCollectionWrites.create(context, name, item.optLong("position", index.toLong()), target.id)) {
+                        BackupCollectionWrites.Created.YES -> Unit
+                        // At the device's limit the rest are named as such, not as failures (INV-614).
+                        BackupCollectionWrites.Created.FULL -> { full++; continue }
+                        BackupCollectionWrites.Created.NO -> { failed++; continue }
+                    }
                 }
+                Backups.CollectionPlanAction.REACTIVATE -> {
+                    if (!BackupCollectionWrites.reactivate(context, target.id)) {
+                        failed++
+                        continue
+                    }
+                }
+                Backups.CollectionPlanAction.REUSE_ACTIVE -> Unit
             }
             val members = item.optJSONArray("members") ?: JSONArray()
             for (m in 0 until members.length()) {
@@ -157,14 +166,16 @@ internal object BackupRestoreHandlers {
 
     private suspend fun existingCollections(context: Context): List<Backups.ExistingCollectionIdentity>? {
         repeat(2) {
-            val reads = BackupCollectionReads.open(context)
+            val reads = BackupCollectionReads.openIncludingInactive(context)
             val found = ArrayList<Backups.ExistingCollectionIdentity>()
             var cursor: CollectionListCursor? = null
             var whole = true
             do {
                 val page = reads.list(cursor) as? CollectionListRead.Ready
                 if (page == null) { whole = false; break }
-                page.items.forEach { found.add(Backups.ExistingCollectionIdentity(it.collectionId, it.name)) }
+                page.items.forEach {
+                    found.add(Backups.ExistingCollectionIdentity(it.collectionId, it.name, active = it.active))
+                }
                 cursor = page.next
             } while (cursor != null)
             if (whole) return found

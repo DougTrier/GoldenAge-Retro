@@ -860,7 +860,7 @@ internal object HopOwnershipTransitionCoordinator {
         }
         onCommittedInMemory(nextProfiles, nextRoots)
 
-        // 3. Retire Vault credential ONLY after durable owner transition, using authoritative presence & ownership (`INV-GB-15`, `INV-FA-08`, `INV-FA-09`).
+        // 3. Retire Vault credential ONLY after durable owner transition, using authoritative presence & ownership (`INV-GB-15`, `INV-FA-08`, `INV-FA-09`, `INV-5D-03`).
         val credOutcome = if (!forgetCredentials) {
             HopCredentialRemovalOutcome.RETAINED_BY_REQUEST
         } else {
@@ -883,9 +883,113 @@ internal object HopOwnershipTransitionCoordinator {
     }
 
     /**
-     * Atomic compare-and-retire for a shared SMB login (INV-FA-08, INV-FA-09): re-reads current profiles, checks
-     * active in-flight reservations, requires authoritative [GameLibraryShareUsage.UNUSED], and treats unreadable or
-     * retiring share registries as [HopCredentialRemovalOutcome.UNKNOWN_RETAINED] rather than already absent.
+     * Validates that [profileId] still exists and matches [effectiveShare] inside [writeMutex] before persisting a
+     * new [HopNetworkFolderRoot] so concurrent profile removal or retargeting can never commit an orphan root (INV-5D-04).
+     */
+    suspend fun addFolderRootLocked(
+        profileId: String,
+        effectiveShare: String,
+        cleanSub: String,
+        displayName: String,
+        recursive: Boolean,
+        writeMutex: Mutex,
+        readProfilesStrict: () -> HopStoreRead<HopNetworkProfile>,
+        readRootsStrict: () -> HopStoreRead<HopNetworkFolderRoot>,
+        writeRoots: (List<HopNetworkFolderRoot>) -> Unit,
+        nextRootId: (List<String>) -> String,
+        onCommittedRoots: (List<HopNetworkFolderRoot>) -> Unit,
+    ): HopNetworkOpResult<Pair<HopNetworkFolderRoot, Boolean>> = writeMutex.withLock {
+        val liveProfiles = when (val p = readProfilesStrict()) {
+            HopStoreRead.Unreadable -> return@withLock HopNetworkOpResult.Failed("store", "Could not read saved network profiles.")
+            HopStoreRead.Missing -> emptyList()
+            is HopStoreRead.Ready -> p.items
+        }
+        val profile = liveProfiles.firstOrNull { it.id == profileId }
+            ?: return@withLock HopNetworkOpResult.Failed("not_found", "Connection profile no longer exists.")
+        if (profile.boundShare.isNotEmpty() && !effectiveShare.equals(profile.boundShare, ignoreCase = true)) {
+            return@withLock HopNetworkOpResult.Failed("entry", "This server profile is scoped to share '${profile.boundShare}'.")
+        }
+        val current = when (val r = readRootsStrict()) {
+            HopStoreRead.Unreadable -> return@withLock HopNetworkOpResult.Failed("store", "Could not read saved folder roots.")
+            HopStoreRead.Missing -> mutableListOf()
+            is HopStoreRead.Ready -> r.items.toMutableList()
+        }
+        val dup = current.firstOrNull {
+            it.profileId == profileId &&
+                it.share.equals(effectiveShare, ignoreCase = true) &&
+                it.subfolder.equals(cleanSub, ignoreCase = true)
+        }
+        if (dup != null) return@withLock HopNetworkOpResult.Ok(dup to true)
+        if (current.size >= HopNetworkRootStore.MAX_ROOTS) {
+            return@withLock HopNetworkOpResult.Failed("full", "Maximum ${HopNetworkRootStore.MAX_ROOTS} folder roots reached.")
+        }
+        val friendly = displayName.trim().ifEmpty {
+            val tail = cleanSub.substringAfterLast('/').ifEmpty { effectiveShare }
+            "${profile.displayName} · $tail"
+        }.take(120)
+        val created = HopNetworkFolderRoot(
+            id = nextRootId(current.map { it.id }),
+            profileId = profileId,
+            displayName = friendly,
+            share = effectiveShare,
+            subfolder = cleanSub,
+            enabled = true,
+            recursive = recursive,
+        )
+        current.add(created)
+        try {
+            writeRoots(current)
+        } catch (_: Exception) {
+            return@withLock HopNetworkOpResult.Failed("store", "Could not save folder root.")
+        }
+        onCommittedRoots(current)
+        HopNetworkOpResult.Ok(created to false)
+    }
+
+    /** Outcome of startup/manual orphan-root reconciliation after a split-store interruption (INV-FA-10). */
+    data class OrphanReconciliationResult(
+        val prunedOrphans: List<HopNetworkFolderRoot>,
+        val remainingOrphans: List<HopNetworkFolderRoot>,
+        val writeFailed: Boolean = false,
+    )
+
+    /**
+     * Reconciles orphaned folder roots whose parent profile no longer exists (e.g. after a split-store crash or
+     * double write failure, INV-FA-10). Never prunes when either store is unreadable (fail-closed); when pruning write
+     * fails, surfaces remaining orphans so handheld and Local Hub UIs expose explicit removal actions.
+     */
+    suspend fun reconcileOrphanRoots(
+        writeMutex: Mutex,
+        readProfilesStrict: () -> HopStoreRead<HopNetworkProfile>,
+        readRootsStrict: () -> HopStoreRead<HopNetworkFolderRoot>,
+        writeRoots: (List<HopNetworkFolderRoot>) -> Unit,
+        onCommittedRoots: (List<HopNetworkFolderRoot>) -> Unit,
+    ): OrphanReconciliationResult = writeMutex.withLock {
+        val liveProfileIds = when (val p = readProfilesStrict()) {
+            HopStoreRead.Unreadable -> return@withLock OrphanReconciliationResult(emptyList(), emptyList())
+            HopStoreRead.Missing -> emptySet()
+            is HopStoreRead.Ready -> p.items.mapTo(HashSet()) { it.id }
+        }
+        val roots = when (val r = readRootsStrict()) {
+            HopStoreRead.Unreadable, HopStoreRead.Missing -> return@withLock OrphanReconciliationResult(emptyList(), emptyList())
+            is HopStoreRead.Ready -> r.items
+        }
+        val (valid, orphans) = roots.partition { it.profileId in liveProfileIds }
+        if (orphans.isEmpty()) return@withLock OrphanReconciliationResult(emptyList(), emptyList())
+        return@withLock try {
+            writeRoots(valid)
+            onCommittedRoots(valid)
+            OrphanReconciliationResult(prunedOrphans = orphans, remainingOrphans = emptyList(), writeFailed = false)
+        } catch (_: Exception) {
+            OrphanReconciliationResult(prunedOrphans = emptyList(), remainingOrphans = orphans, writeFailed = true)
+        }
+    }
+
+    /**
+     * Atomic compare-and-retire for a shared SMB login (INV-FA-08, INV-FA-09, INV-5D-03): acquires the shared
+     * [ownershipLock] (preventing concurrent Game Library folder registration on the same share), re-reads current
+     * profiles, checks active in-flight reservations, requires authoritative [GameLibraryShareUsage.UNUSED], and
+     * treats unreadable or retiring share registries as [HopCredentialRemovalOutcome.UNKNOWN_RETAINED].
      */
     suspend fun retireShareIfUnowned(
         shareId: String,
@@ -895,20 +999,24 @@ internal object HopOwnershipTransitionCoordinator {
         checkGameLibraryUsage: suspend (String) -> GameLibraryShareUsage,
         sharePresence: (String) -> SmbShares.SharePresence,
         forgetShareFromVault: suspend (String) -> SmbShares.Forgetting,
-    ): HopCredentialRemovalOutcome = writeMutex.withLock {
-        val currentProfiles = when (val read = readProfilesStrict()) {
-            HopStoreRead.Unreadable -> return@withLock HopCredentialRemovalOutcome.UNKNOWN_RETAINED
-            HopStoreRead.Missing -> emptyList()
-            is HopStoreRead.Ready -> read.items
+        ownershipLock: Mutex? = null,
+    ): HopCredentialRemovalOutcome {
+        suspend fun runUnderWriteLock(): HopCredentialRemovalOutcome = writeMutex.withLock {
+            val currentProfiles = when (val read = readProfilesStrict()) {
+                HopStoreRead.Unreadable -> return@withLock HopCredentialRemovalOutcome.UNKNOWN_RETAINED
+                HopStoreRead.Missing -> emptyList()
+                is HopStoreRead.Ready -> read.items
+            }
+            retireShareLocked(
+                shareId = shareId,
+                currentProfiles = currentProfiles,
+                isShareReserved = isShareReserved,
+                checkGameLibraryUsage = checkGameLibraryUsage,
+                sharePresence = sharePresence,
+                forgetShareFromVault = forgetShareFromVault,
+            )
         }
-        retireShareLocked(
-            shareId = shareId,
-            currentProfiles = currentProfiles,
-            isShareReserved = isShareReserved,
-            checkGameLibraryUsage = checkGameLibraryUsage,
-            sharePresence = sharePresence,
-            forgetShareFromVault = forgetShareFromVault,
-        )
+        return if (ownershipLock != null) ownershipLock.withLock { runUnderWriteLock() } else runUnderWriteLock()
     }
 
     private suspend fun retireShareLocked(
@@ -977,6 +1085,24 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
 
     private val _scanProgress = MutableStateFlow<Map<String, HopNetworkScanProgress>>(emptyMap())
     val scanProgressFlow: StateFlow<Map<String, HopNetworkScanProgress>> = _scanProgress.asStateFlow()
+
+    init {
+        bgScope.launch {
+            val reconciled = HopOwnershipTransitionCoordinator.reconcileOrphanRoots(
+                writeMutex = writeMutex,
+                readProfilesStrict = { profileStore.readStrict() },
+                readRootsStrict = { rootStore.readStrict() },
+                writeRoots = { rootStore.writeAll(it) },
+                onCommittedRoots = { _roots.value = it },
+            )
+            if (reconciled.prunedOrphans.isNotEmpty()) {
+                reconciled.prunedOrphans.forEach { orphan ->
+                    runCatching { scanner.deleteCache(orphan.id) }
+                }
+                bumpIndexVersion()
+            }
+        }
+    }
 
     private val _indexVersion = MutableStateFlow(0L)
     val indexVersionFlow: StateFlow<Long> = _indexVersion.asStateFlow()
@@ -1357,34 +1483,38 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
             checkGameLibraryUsage = { checkGameLibraryShareUsage(it) },
             sharePresence = { sid -> shares.presence(sid) },
             forgetShareFromVault = { sid -> shares.forgetting(sid) },
+            ownershipLock = shares.ownershipMutex,
         )
 
     /**
-     * Removes a connection profile via [HopOwnershipTransitionCoordinator] (`INV-GB-15`, `INV-GB-19`, `INV-HOP-NET-012`, `INV-FA-08`, `INV-FA-09`),
-     * returning a truthful [HopProfileRemovalReceipt] distinguishing cleared vs retained shared credentials.
+     * Removes a connection profile via [HopOwnershipTransitionCoordinator] (`INV-GB-15`, `INV-GB-19`, `INV-HOP-NET-012`, `INV-FA-08`, `INV-FA-09`, `INV-5D-03`),
+     * acquiring the shared SMB share ownership lock before credential retirement so concurrent Game Library folder
+     * registration cannot lose access to the share.
      */
     suspend fun removeProfile(
         profileId: String,
         forgetCredentials: Boolean = true,
     ): HopNetworkOpResult<HopProfileRemovalReceipt> = withContext(Dispatchers.IO) {
         val shares = SmbShares.get(app)
-        val removalOutcome = HopOwnershipTransitionCoordinator.removeProfileRecoverably(
-            profileId = profileId,
-            forgetCredentials = forgetCredentials,
-            writeMutex = writeMutex,
-            readProfilesStrict = { profileStore.readStrict() },
-            readRootsStrict = { rootStore.readStrict() },
-            writeProfiles = { profileStore.writeAll(it) },
-            writeRoots = { rootStore.writeAll(it) },
-            checkGameLibraryUsage = { checkGameLibraryShareUsage(it) },
-            isShareReserved = { sid -> sid in reservedShareSnapshot() },
-            sharePresence = { sid -> shares.presence(sid) },
-            forgetShareFromVault = { sid -> shares.forgetting(sid) },
-            onCommittedInMemory = { nextProfiles, nextRoots ->
-                _roots.value = nextRoots
-                _profiles.value = nextProfiles
-            },
-        )
+        val removalOutcome = shares.withShareOwnershipLock {
+            HopOwnershipTransitionCoordinator.removeProfileRecoverably(
+                profileId = profileId,
+                forgetCredentials = forgetCredentials,
+                writeMutex = writeMutex,
+                readProfilesStrict = { profileStore.readStrict() },
+                readRootsStrict = { rootStore.readStrict() },
+                writeProfiles = { profileStore.writeAll(it) },
+                writeRoots = { rootStore.writeAll(it) },
+                checkGameLibraryUsage = { checkGameLibraryShareUsage(it) },
+                isShareReserved = { sid -> sid in reservedShareSnapshot() },
+                sharePresence = { sid -> shares.presence(sid) },
+                forgetShareFromVault = { sid -> shares.forgetting(sid) },
+                onCommittedInMemory = { nextProfiles, nextRoots ->
+                    _roots.value = nextRoots
+                    _profiles.value = nextProfiles
+                },
+            )
+        }
         val (receipt, removedRoots) = when (removalOutcome) {
             is HopNetworkOpResult.Ok -> removalOutcome.value
             is HopNetworkOpResult.Failed -> return@withContext removalOutcome
@@ -1401,7 +1531,7 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
 
     /**
      * Adds an independent music library folder root to an existing authenticated [HopNetworkProfile]
-     * without re-entering credentials, returning an honest [HopFolderRootAddReceipt] (`INV-GB-16`).
+     * without re-entering credentials, re-verifying parent profile existence and scope inside [writeMutex] (`INV-GB-16`, `INV-5D-04`).
      */
     suspend fun addFolderRoot(
         profileId: String,
@@ -1411,56 +1541,29 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         recursive: Boolean = true,
         triggerScan: Boolean = true,
     ): HopNetworkOpResult<HopFolderRootAddReceipt> = withContext(Dispatchers.IO) {
-        val profile = findProfile(profileId)
+        val initialProfile = findProfile(profileId)
             ?: return@withContext HopNetworkOpResult.Failed("not_found", "Connection profile not found.")
-        val rawShare = share.trim().ifEmpty { profile.boundShare }
+        val rawShare = share.trim().ifEmpty { initialProfile.boundShare }
         val effectiveShare = HopNetworkPaths.sanitizeShareName(rawShare)
             ?: return@withContext HopNetworkOpResult.Failed("noshare", "Choose a valid SMB share name.")
-        if (profile.boundShare.isNotEmpty() && !effectiveShare.equals(profile.boundShare, ignoreCase = true)) {
-            return@withContext HopNetworkOpResult.Failed("entry", "This server profile is scoped to share '${profile.boundShare}'.")
-        }
         val cleanSub = HopNetworkPaths.sanitizeSubfolder(subfolder)
             ?: return@withContext HopNetworkOpResult.Failed("entry", "Invalid subfolder path.")
-        var alreadyExisted = false
-        val root = writeMutex.withLock {
-            val current = when (val r = rootStore.readStrict()) {
-                HopStoreRead.Unreadable -> return@withContext HopNetworkOpResult.Failed("store", "Could not read saved folder roots.")
-                HopStoreRead.Missing -> mutableListOf()
-                is HopStoreRead.Ready -> r.items.toMutableList()
-            }
-            val dup = current.firstOrNull {
-                it.profileId == profileId &&
-                    it.share.equals(effectiveShare, ignoreCase = true) &&
-                    it.subfolder.equals(cleanSub, ignoreCase = true)
-            }
-            if (dup != null) {
-                alreadyExisted = true
-                return@withLock dup
-            }
-            if (current.size >= HopNetworkRootStore.MAX_ROOTS) {
-                return@withContext HopNetworkOpResult.Failed("full", "Maximum ${HopNetworkRootStore.MAX_ROOTS} folder roots reached.")
-            }
-            val friendly = displayName.trim().ifEmpty {
-                val tail = cleanSub.substringAfterLast('/').ifEmpty { effectiveShare }
-                "${profile.displayName} · $tail"
-            }.take(120)
-            val created = HopNetworkFolderRoot(
-                id = nextId("root", current.map { it.id }),
-                profileId = profileId,
-                displayName = friendly,
-                share = effectiveShare,
-                subfolder = cleanSub,
-                enabled = true,
-                recursive = recursive,
-            )
-            current.add(created)
-            try {
-                rootStore.writeAll(current)
-            } catch (_: Exception) {
-                return@withContext HopNetworkOpResult.Failed("store", "Could not save folder root.")
-            }
-            _roots.value = current
-            created
+        val added = HopOwnershipTransitionCoordinator.addFolderRootLocked(
+            profileId = profileId,
+            effectiveShare = effectiveShare,
+            cleanSub = cleanSub,
+            displayName = displayName,
+            recursive = recursive,
+            writeMutex = writeMutex,
+            readProfilesStrict = { profileStore.readStrict() },
+            readRootsStrict = { rootStore.readStrict() },
+            writeRoots = { rootStore.writeAll(it) },
+            nextRootId = { existingIds -> nextId("root", existingIds) },
+            onCommittedRoots = { _roots.value = it },
+        )
+        val (root, alreadyExisted) = when (added) {
+            is HopNetworkOpResult.Ok -> added.value
+            is HopNetworkOpResult.Failed -> return@withContext added
         }
         bumpIndexVersion()
         val admission = if (triggerScan) startRescanRoot(root.id) else HopScanAdmission.NOT_REQUESTED
@@ -1787,16 +1890,21 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         }
     }
 
+    private fun activeOwnedRootIds(): Set<String> {
+        val validProfileIds = _profiles.value.mapTo(HashSet()) { it.id }
+        return _roots.value.filter { it.enabled && it.profileId in validProfileIds }.mapTo(HashSet()) { it.id }
+    }
+
     /**
      * Loads a bounded album-preserving page of cached network tracks from indexed WAL SQLite (`INV-GB-12`).
-     * Supports root-scoped filtering inside SQLite and pagination past the initial UI window.
+     * Excludes orphaned roots whose parent profile no longer exists (INV-FA-10).
      */
     fun loadCachedNetworkTracksPage(
         filterRootIds: Set<String>? = null,
         limit: Int = HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW,
         offset: Int = 0,
     ): HopNetworkIndexDb.TrackPageResult {
-        val enabledRoots = _roots.value.filter { it.enabled }.map { it.id }.toSet()
+        val enabledRoots = activeOwnedRootIds()
         val scopedRoots = if (filterRootIds != null) enabledRoots.intersect(filterRootIds) else enabledRoots
         if (scopedRoots.isEmpty()) return HopNetworkIndexDb.TrackPageResult(emptyList(), false, offset, 0)
         val availMap = availabilityBooleanMap()
@@ -1811,7 +1919,7 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
 
     /** Loads all tracks for the album containing [track] directly from SQLite (`< 1 ms`), even beyond the 2,000-track UI window! */
     fun loadAlbumTracksForTrack(track: HopTrack): List<HopTrack> {
-        val enabledRoots = _roots.value.filter { it.enabled }.map { it.id }.toSet()
+        val enabledRoots = activeOwnedRootIds()
         if (enabledRoots.isEmpty()) return emptyList()
         return runCatching {
             scanner.db.queryTracksForAlbum(
@@ -1824,7 +1932,7 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
 
     /** Sub-millisecond indexed SQLite lookup for Discover History matching across 75k+ network tracks (`INV-GB-13`). */
     fun searchNetworkCandidatesForDiscover(songEntry: String, creatorHint: String = ""): List<HopTrack> {
-        val enabledRoots = _roots.value.filter { it.enabled }.map { it.id }.toSet()
+        val enabledRoots = activeOwnedRootIds()
         if (enabledRoots.isEmpty()) return emptyList()
         val parts = songEntry.split("—", "–", " - ").map(String::trim).filter { it.isNotEmpty() }
         val tokens = if (creatorHint.isNotBlank()) parts + creatorHint.trim() else parts

@@ -588,6 +588,7 @@ internal class HopNetworkScanner(
                 sourceName = root.displayName,
                 sourceAvailable = true,
                 canonicalSourcePath = childRel,
+                canonicalFileKey = canonicalKey,
             )
             out.add(
                 HopNetworkIndexDb.BatchRow(

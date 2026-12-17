@@ -123,7 +123,17 @@ internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, cho
                         scope.launch {
                             try {
                                 val selected = browser.selection(current)
-                                if (selected != null && choose(selected)) close()
+                                val shareId = com.goldenageretro.persistence.NetworkShares.parse(current.document)?.first
+                                val accepted = if (selected != null && shareId != null) {
+                                    // Serialize Game Library folder registration with SMB share retirement (INV-5D-03).
+                                    shares.withShareOwnershipLock {
+                                        if (shares.presence(shareId) != SmbShares.SharePresence.PRESENT) false
+                                        else choose(selected)
+                                    }
+                                } else {
+                                    selected != null && choose(selected)
+                                }
+                                if (accepted) close()
                                 else message = ShareStatusMessage(
                                     resources.getString(R.string.storage_unavailable), ColorRole.ACCENT,
                                 )
@@ -144,8 +154,20 @@ internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, cho
                         scope.launch {
                             try {
                                 val gateResult = if (share != null) {
-                                    com.goldenageretro.launcher.hop.HopNetworkLibraryManager.shared(context)
-                                        .withVerifiedShareUnusedByHop(share) { shares.forgetting(share) }
+                                    // Serialize manual Forget with both Hop profile ownership and Game Library folder registration (INV-5D-03).
+                                    shares.withShareOwnershipLock {
+                                        com.goldenageretro.launcher.hop.HopNetworkLibraryManager.shared(context)
+                                            .withVerifiedShareUnusedByHop(share) {
+                                                val prefix = com.goldenageretro.persistence.NetworkShares.rootId(share)
+                                                val gameFolders = com.goldenageretro.persistence.LibraryFolderSelection.open(context).foldersStrict()
+                                                val usedByGames = gameFolders == null || gameFolders.any { folder ->
+                                                    val loc = folder.location ?: return@any false
+                                                    loc.contains(prefix)
+                                                }
+                                                if (usedByGames) SmbShares.Forgetting.NOT_FORGOTTEN
+                                                else shares.forgetting(share)
+                                            }
+                                    }
                                 } else {
                                     com.goldenageretro.launcher.hop.HopShareOwnershipGateResult.Allowed(
                                         SmbShares.Forgetting.NOT_FORGOTTEN,
@@ -219,33 +241,49 @@ private fun AddShareForm(theme: Theme, shares: SmbShares, first: FocusRequester,
     var password by remember { mutableStateOf("") }
     var domain by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var formRev by remember { mutableStateOf(0L) }
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
     fun browse() {
         if (busy) return
+        val hostSnap = host
+        val userSnap = user
+        val domainSnap = domain
+        val passwordSnap = password
+        val ticket = formRev
         busy = true; problem = resources.getString(R.string.smb_checking)
         scope.launch {
             try {
                 // The whole server: signed in and kept, then its shares are what Browse shows (INV-825). A server name
                 // typed with a share or folder after it still goes straight there.
-                shares.add(host, "", user, domain, password).fold(
-                    onSuccess = { password = ""; onDone(it) },
-                    onFailure = { failure -> problem = resources.getString(when ((failure as? SmbShares.Refused)?.refusal) {
-                        SmbShares.Refusal.Entry -> R.string.smb_refused_entry
-                        SmbShares.Refusal.SignIn -> R.string.smb_refused_signin
-                        SmbShares.Refusal.NoShare -> R.string.smb_refused_share
-                        SmbShares.Refusal.NoFolder -> R.string.smb_refused_folder
-                        SmbShares.Refusal.NoEncryption -> R.string.smb_refused_encryption
-                        SmbShares.Refusal.Unreachable -> R.string.smb_refused_unreachable
-                        SmbShares.Refusal.NotLocal -> R.string.smb_refused_not_local
-                        SmbShares.Refusal.Full -> R.string.smb_refused_full
-                        SmbShares.Refusal.ListUnreadable -> R.string.smb_refused_list_unreadable
-                        SmbShares.Refusal.DomainLeft -> R.string.smb_refused_domain_left
-                        SmbShares.Refusal.KeyLeft -> R.string.smb_refused_key_left
-                        SmbShares.Refusal.Unconfirmed -> R.string.smb_refused_unconfirmed
-                        SmbShares.Refusal.PendingUnreadable -> R.string.smb_refused_pending
-                        else -> R.string.smb_refused_vault
-                    }) })
+                shares.add(hostSnap, "", userSnap, domainSnap, passwordSnap).fold(
+                    onSuccess = {
+                        if (ticket == formRev) {
+                            password = ""
+                            onDone(it)
+                        }
+                    },
+                    onFailure = { failure ->
+                        if (ticket == formRev) {
+                            problem = resources.getString(when ((failure as? SmbShares.Refused)?.refusal) {
+                                SmbShares.Refusal.Entry -> R.string.smb_refused_entry
+                                SmbShares.Refusal.SignIn -> R.string.smb_refused_signin
+                                SmbShares.Refusal.NoShare -> R.string.smb_refused_share
+                                SmbShares.Refusal.NoFolder -> R.string.smb_refused_folder
+                                SmbShares.Refusal.NoEncryption -> R.string.smb_refused_encryption
+                                SmbShares.Refusal.Unreachable -> R.string.smb_refused_unreachable
+                                SmbShares.Refusal.NotLocal -> R.string.smb_refused_not_local
+                                SmbShares.Refusal.Full -> R.string.smb_refused_full
+                                SmbShares.Refusal.ListUnreadable -> R.string.smb_refused_list_unreadable
+                                SmbShares.Refusal.DomainLeft -> R.string.smb_refused_domain_left
+                                SmbShares.Refusal.KeyLeft -> R.string.smb_refused_key_left
+                                SmbShares.Refusal.Unconfirmed -> R.string.smb_refused_unconfirmed
+                                SmbShares.Refusal.PendingUnreadable -> R.string.smb_refused_pending
+                                else -> R.string.smb_refused_vault
+                            })
+                        }
+                    },
+                )
             } finally { busy = false }
         }
     }
@@ -272,10 +310,24 @@ private fun AddShareForm(theme: Theme, shares: SmbShares, first: FocusRequester,
                     androidx.compose.foundation.layout.Box(Modifier.weight(1f)) { b() }
                 } else { a(); b?.invoke() }
             }
-            line({ SignInField(theme, stringResource(R.string.smb_server), host, secret = false) { host = it.take(1024) } }, null)
-            line({ SignInField(theme, stringResource(R.string.smb_user), user, secret = false) { user = it.take(256) } },
-                { SignInField(theme, stringResource(R.string.smb_password), password, secret = true) { password = it.take(512) } })
-            line({ SignInField(theme, stringResource(R.string.smb_domain), domain, secret = false) { domain = it.take(256) } }, null)
+            line({ SignInField(theme, stringResource(R.string.smb_server), host, secret = false) {
+                if (!busy) {
+                    val next = it.take(1024)
+                    if (next != host) { host = next; password = ""; problem = null; formRev++ }
+                }
+            } }, null)
+            line({ SignInField(theme, stringResource(R.string.smb_user), user, secret = false) {
+                if (!busy) {
+                    val next = it.take(256)
+                    if (next != user) { user = next; password = ""; problem = null; formRev++ }
+                }
+            } },
+                { SignInField(theme, stringResource(R.string.smb_password), password, secret = true) {
+                    if (!busy) { password = it.take(512); problem = null; formRev++ }
+                } })
+            line({ SignInField(theme, stringResource(R.string.smb_domain), domain, secret = false) {
+                if (!busy) { domain = it.take(256); problem = null; formRev++ }
+            } }, null)
         }
     }
 }

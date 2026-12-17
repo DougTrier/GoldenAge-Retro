@@ -189,10 +189,15 @@ internal class TransferAccounts(context: Context,
         val folder = if (added.folder.isEmpty()) added.share.label else added.share.label + "\\" + added.folder.replace('/', '\\')
         val scanRunning = com.goldenageretro.launcher.ScanSession.running.value
         val outcome = if (scanRunning) null else {
+            val shares = SmbShares.get(app)
             val tree = android.provider.DocumentsContract.buildTreeDocumentUri(app.packageName + ".ownedfolders",
                 com.goldenageretro.persistence.NetworkShares.rootId(added.share.id) + added.folder)
             try {
-                com.goldenageretro.persistence.LibraryFolderSelection.open(app).accept(android.content.Intent().setData(tree))
+                // Serialize Game Library folder registration with SMB share retirement (INV-5D-03).
+                shares.withShareOwnershipLock {
+                    if (shares.presence(added.share.id) != SmbShares.SharePresence.PRESENT) null
+                    else com.goldenageretro.persistence.LibraryFolderSelection.open(app).accept(android.content.Intent().setData(tree))
+                }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) { null }

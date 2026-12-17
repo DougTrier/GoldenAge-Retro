@@ -79,6 +79,7 @@ internal class CustomProviderFormState {
     var editRevision: Long = 0L
         private set
     private var touched = false
+    private var keyBoundOrigin: String? = null
 
     fun applyInitialLoad(savedName: String, savedHeader: String, savedText: String): Boolean {
         if (touched) return false
@@ -89,30 +90,42 @@ internal class CustomProviderFormState {
     }
 
     fun editName(value: String) {
-        if (value != name) key = ""
+        if (value != name) clearDraftKey()
         name = value
         markEdited()
     }
 
     fun editHeader(value: String) {
-        if (value.isBlank() || value != header) key = ""
+        if (value.isBlank() || value != header) clearDraftKey()
         header = value
         markEdited()
     }
 
+    /**
+     * Updates the provider definition and clears any typed key whenever the parsed canonical origin is absent,
+     * unparseable, or differs from the origin the key was entered under (closing `A -> blank -> B`, INV-5D-08).
+     */
     fun editDefinition(value: String) {
-        val oldOrigin = extractOrigin(text)
         val newOrigin = extractOrigin(value)
-        if (oldOrigin != null && newOrigin != null && oldOrigin != newOrigin) key = ""
+        if (key.isNotEmpty() && (newOrigin == null || keyBoundOrigin == null || newOrigin != keyBoundOrigin)) {
+            clearDraftKey()
+        }
         text = value
         markEdited()
     }
 
     fun editKey(value: String) {
         key = value
+        keyBoundOrigin = if (value.isNotEmpty()) extractOrigin(text) else null
         touched = true
         editRevision++
         test = null
+        status = null
+    }
+
+    private fun clearDraftKey() {
+        key = ""
+        keyBoundOrigin = null
     }
 
     private fun markEdited() {
@@ -120,6 +133,7 @@ internal class CustomProviderFormState {
         editRevision++
         check = null
         test = null
+        status = null
     }
 
     fun captureTicket(): Long = editRevision
@@ -130,24 +144,27 @@ internal class CustomProviderFormState {
         return true
     }
 
+    /** Refuses stale save outcomes before mutating either [key] or [status] (INV-FA-14). */
     fun applySaveOutcome(ticket: Long, outcome: CustomProviders.Saving, statusRes: Int): Boolean {
-        if (outcome == CustomProviders.Saving.SAVED && ticket == editRevision) {
-            key = ""
+        if (ticket != editRevision) return false
+        if (outcome == CustomProviders.Saving.SAVED) {
+            clearDraftKey()
         }
         status = statusRes
-        return ticket == editRevision
+        return true
     }
 
+    /** Refuses stale removal outcomes before mutating either [status] or draft fields (INV-FA-14). */
     fun applyRemoved(ticket: Long, removed: Boolean, removedRes: Int, notRemovedRes: Int): Boolean {
+        if (ticket != editRevision) return false
         if (!removed) {
             status = notRemovedRes
             return false
         }
         status = removedRes
-        if (ticket != editRevision) return false
         name = ""
         header = ""
-        key = ""
+        clearDraftKey()
         text = ""
         check = null
         test = null
@@ -155,11 +172,14 @@ internal class CustomProviderFormState {
     }
 
     private fun extractOrigin(raw: String): String? {
+        val fieldMatch = ORIGIN_FIELD_RE.find(raw)
+        if (fieldMatch != null) return fieldMatch.groupValues[1].lowercase()
         val match = ORIGIN_RE.find(raw) ?: return null
         return match.groupValues[1].lowercase()
     }
 
     private companion object {
+        val ORIGIN_FIELD_RE = Regex(""""origin"\s*:\s*"https://([^/"'\s]+)""", RegexOption.IGNORE_CASE)
         val ORIGIN_RE = Regex("https://([^/\"'\\s]+)", RegexOption.IGNORE_CASE)
     }
 }

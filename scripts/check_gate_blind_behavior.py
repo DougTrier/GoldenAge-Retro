@@ -42,11 +42,13 @@ EX_TEST_CLASS = "com.goldenageretro.launcher.ExploratoryAuditBehavioralRegressio
 FA_APP_TEST_CLASS = "com.goldenageretro.launcher.ForensicAuditBehavioralRegressionTest"
 FA_PERSIST_TEST_CLASS = "com.goldenageretro.persistence.ForensicPersistenceBehavioralRegressionTest"
 FA_BBS_TEST_CLASS = "com.goldenageretro.bbs.ForensicBbsBehavioralRegressionTest"
+FA_BBS_ANDROID_TEST_CLASS = "com.goldenageretro.bbs.android.VoiceAudioLifecycleTest"
 GB_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{GB_TEST_CLASS}.xml"
 EX_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{EX_TEST_CLASS}.xml"
 FA_APP_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{FA_APP_TEST_CLASS}.xml"
 FA_PERSIST_JUNIT_XML = ROOT / f"core/persistence/build/test-results/testDebugUnitTest/TEST-{FA_PERSIST_TEST_CLASS}.xml"
 FA_BBS_JUNIT_XML = ROOT / f"bbs/build/test-results/test/TEST-{FA_BBS_TEST_CLASS}.xml"
+FA_BBS_ANDROID_JUNIT_XML = ROOT / f"bbs/android/build/test-results/testDebugUnitTest/TEST-{FA_BBS_ANDROID_TEST_CLASS}.xml"
 
 
 def _extract_ddls(src: str) -> tuple[list[str], list[str]]:
@@ -245,10 +247,12 @@ def verify_sqlite_interrupted_scan_recovery(src: str) -> None:
 
 
 def verify_sqlite_library_clear_coalescing() -> None:
-    """Replays production LibraryClear.kt SQLite schema and coalescing contract (INV-FA-02, INV-FA-03)."""
+    """Replays production LibraryClear.kt SQLite schema, coalescing, and removed-root Undo (INV-FA-02, INV-FA-03, INV-5D-01)."""
     src = LIBRARY_CLEAR_KT.read_text(encoding="utf-8")
-    if "val standing = latest(this)" not in src or "PENDING_CLEAR_REVISION" not in src:
-        raise AssertionError("INV-FA-02/03 FAIL: LibraryClear.kt missing standing-clear coalescing or pending mapping journal")
+    if "val standing = latest(this)" not in src or "PENDING_CLEAR_REVISION" not in src or "ManualMappingResult.ScopeIneligible -> skippedIneligible++" not in src:
+        raise AssertionError("INV-FA-02/03/5D-01 FAIL: LibraryClear.kt missing standing-clear coalescing, pending mapping journal, or removed-root resilience")
+    if "WHERE r.availability='available'" not in src:
+        raise AssertionError("INV-5D-01 FAIL: LibraryClear.forgetFixesInTransaction must scope manual mappings to available roots")
     create_clear = re.search(r'const val CREATE_CLEAR = (.*?)\n\s*const val CREATE_STATE', src, re.S)
     create_state = re.search(r'const val CREATE_STATE = (.*?)\n\s*const val CREATE_MAPPING', src, re.S)
     create_map = re.search(r'const val CREATE_MAPPING = (.*?)\n\s*private const val', src, re.S)
@@ -414,8 +418,12 @@ global.document = {
 global.window = { addEventListener() {} };
 global.getComputedStyle = () => ({ getPropertyValue() { return ''; } });
 const pending = [];
+let nextHopLibraries = { profiles: [], roots: [] };
 global.fetch = (path, opts) => {
   if (!opts || !opts.body) {
+    if (path === '/hop-libraries') {
+      return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(nextHopLibraries) });
+    }
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ paired: true, csrf: 'test-csrf', destination: 'Download' }) });
   }
   return new Promise((resolve, reject) => {
@@ -572,7 +580,24 @@ const hopDoBrowse = globalThis.__hopDoBrowse;
   el('hopUseFolder').onclick();
   assert.strictEqual(pending.length, 0, 'F13: failed browse must never submit stale Music/Jazz under beta');
 
-  console.log('NODE_REPLAY_OK:7');
+  // N07 + F10: Earlier Hop save completion MUST NOT wipe newer user draft, and orphan roots render cleanup actions
+  el('hopHost').value = 'alpha'; el('hopHost').oninput();
+  el('hopName').value = 'Alpha NAS'; el('hopName').oninput();
+  el('hopUser').value = 'demo'; el('hopUser').oninput();
+  el('hopSecret').value = 'pw-alpha'; el('hopSecret').oninput();
+  el('hopSave').onclick();
+  assert.strictEqual(pending.length, 1);
+  // User starts typing a second server draft while alpha save is in flight
+  el('hopHost').value = 'beta'; el('hopHost').oninput();
+  el('hopName').value = 'Beta NAS'; el('hopName').oninput();
+  nextHopLibraries = { profiles: [], roots: [{ id: 'r-orphan', profileId: 'p-gone', displayName: 'Orphan Music', share: 'Music', subfolder: 'Jazz' }] };
+  replyNext({ ok: true });
+  await flush(); await flush(); await flush();
+  assert.strictEqual(el('hopHost').value, 'beta', 'N07: earlier save MUST NOT wipe newer hopHost draft');
+  assert.strictEqual(el('hopName').value, 'Beta NAS', 'N07: earlier save MUST NOT wipe newer hopName draft');
+  assert.strictEqual(el('hopList').children.length, 1, 'F10: orphan root section MUST render even with zero profiles');
+
+  console.log('NODE_REPLAY_OK:8');
 })().catch((err) => { console.error(err); process.exit(1); });
 """
     proc = subprocess.run(
@@ -585,11 +610,11 @@ const hopDoBrowse = globalThis.__hopDoBrowse;
         errors="replace",
         timeout=30,
     )
-    if proc.returncode != 0 or "NODE_REPLAY_OK:7" not in proc.stdout:
+    if proc.returncode != 0 or "NODE_REPLAY_OK:8" not in proc.stdout:
         raise AssertionError(
             f"Node.js Local Hub JS behavioral replay failed (exit {proc.returncode}):\n{proc.stdout}\n{proc.stderr}"
         )
-    return 7
+    return 8
 
 
 def _verify_junit_receipt(xml_path: Path, required_prefixes: list[str]) -> int:
@@ -632,6 +657,10 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
         "--rerun",
         "--tests",
         FA_BBS_TEST_CLASS,
+        ":bbs:android:testDebugUnitTest",
+        "--rerun",
+        "--tests",
+        FA_BBS_ANDROID_TEST_CLASS,
     ]
     proc = subprocess.run(
         cmd,
@@ -650,11 +679,13 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
     ex_total = _verify_junit_receipt(EX_JUNIT_XML, [f"ex{i:02d}_" for i in range(1, 13)])
     fa_app = _verify_junit_receipt(
         FA_APP_JUNIT_XML,
-        [f"fa{i:02d}_" for i in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23)],
+        [f"fa{i:02d}_" for i in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23)]
+        + [f"fd{i:02d}_" for i in (2, 3, 4, 5, 6, 7, 8, 11, 12)],
     )
     fa_persist = _verify_junit_receipt(FA_PERSIST_JUNIT_XML, ["fa01_", "fa02_"])
-    fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_"])
-    return gb_total, ex_total, fa_app + fa_persist + fa_bbs
+    fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_", "fd09_"])
+    fa_bbs_android = _verify_junit_receipt(FA_BBS_ANDROID_JUNIT_XML, ["fd10_"])
+    return gb_total, ex_total, fa_app + fa_persist + fa_bbs + fa_bbs_android
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -668,12 +699,12 @@ def main(argv: list[str] | None = None) -> int:
     verify_sqlite_library_clear_coalescing()
     node_checks = verify_node_browser_handlers()
     if args.sqlite_only:
-        print(f"PASS SQLite (S-12, S-13, S4, LibraryClear) + {node_checks}/7 Node.js JS behavioral replays")
+        print(f"PASS SQLite (S-12, S-13, S4, LibraryClear) + {node_checks}/8 Node.js JS behavioral replays")
         return 0
     gb_executed, ex_executed, fa_executed = run_jvm_behavioral_suite()
     print(
-        f"PASS behavioral gate: {gb_executed}/20 INV-GB + {ex_executed}/12 INV-EX + {fa_executed} INV-FA JVM tests + "
-        f"SQLite (S-12, S-13, S4, LibraryClear) + {node_checks}/7 Node.js JS replays verified, 0 failures, 0 skipped"
+        f"PASS behavioral gate: {gb_executed}/20 INV-GB + {ex_executed}/12 INV-EX + {fa_executed} INV-FA/5D JVM tests + "
+        f"SQLite (S-12, S-13, S4, LibraryClear) + {node_checks}/8 Node.js JS replays verified, 0 failures, 0 skipped"
     )
     return 0
 

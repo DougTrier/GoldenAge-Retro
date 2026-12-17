@@ -147,4 +147,74 @@ class ForensicBbsBehavioralRegressionTest {
         assertTrue("abort frame uses out-of-range offset", (decodedAbort?.offset ?: 0L) > 400_000L)
         guest.end()
     }
+
+    /**
+     * INV-5D-09: Repeating a direct BBS download for the identical file must never let the second request's
+     * `"busy"` refusal cancel the accepted active download, whereas a transfer-matched `"gone"` refusal still
+     * cancels the active download cleanly, and duplicate upload calls never clobber an already-accepted upload.
+     */
+    @Test fun fd09_duplicateIdenticalDownloadBusyRefusalPreservesActiveTransfer() {
+        val root = Files.createTempDirectory("bbs-fd09").toFile()
+        try {
+            val id = "0000000000000001"
+            val data = byteArrayOf(42)
+            val sha = MessageDigest.getInstance("SHA-256").digest(data)
+            val startMsg = SessionProtocol.encode(
+                SessionProtocol.DOWNLOAD_START,
+                mapOf(
+                    "transfer" to id,
+                    "file" to "fixture",
+                    "size" to data.size.toLong(),
+                    "name" to "sample.bin",
+                    "sha256" to SessionProtocol.hex(sha),
+                ),
+            )
+            val chunk = SessionProtocol.Bulk.encode(SessionProtocol.Bulk.DOWNLOAD, id, 0L, data, data.size)
+
+            // Identical file requested twice: busy refusal for the second request arrives after DOWNLOAD_START.
+            val guest = BbsGuest(FileInbox(root, 4096L), elapsed = { 1L })
+            try {
+                guest.receive(SessionProtocol.encode(SessionProtocol.WELCOME, emptyMap()))
+                guest.download("fixture", 0L)
+                guest.download("fixture", 0L)
+                guest.receive(startMsg)
+                guest.receive(SessionProtocol.encode(SessionProtocol.REFUSED, mapOf("file" to "fixture", "reason" to "busy")))
+                guest.receiveBulk(chunk)
+                assertEquals("active download MUST complete despite duplicate busy refusal", 1, guest.downloaded.size)
+                assertNull("no pending download remains", guest.downloading)
+                assertEquals(0, guest.downloadsFailed.size)
+            } finally {
+                guest.end()
+                root.resolve("sample.bin").delete()
+            }
+
+            // Genuine transfer-matched "gone" refusal still cancels the active download.
+            val goneGuest = BbsGuest(FileInbox(root, 4096L), elapsed = { 1L })
+            try {
+                goneGuest.receive(SessionProtocol.encode(SessionProtocol.WELCOME, emptyMap()))
+                goneGuest.receive(startMsg)
+                goneGuest.receive(
+                    SessionProtocol.encode(
+                        SessionProtocol.REFUSED,
+                        mapOf("file" to "fixture", "transfer" to id, "reason" to "gone"),
+                    ),
+                )
+                assertNull("transfer-matched gone refusal must cancel active download", goneGuest.downloading)
+            } finally {
+                goneGuest.end()
+            }
+
+            // Duplicate upload() while an accepted upload (id != null) is active must not clobber active upload.
+            val upGuest = BbsGuest()
+            upGuest.receive(SessionProtocol.encode(SessionProtocol.WELCOME, emptyMap()))
+            upGuest.upload("area-1", "first.bin", MutableSizeSource(1000L), ByteArray(32))
+            upGuest.receive(SessionProtocol.encode(SessionProtocol.UPLOAD_READY, mapOf("upload" to id)))
+            upGuest.upload("area-2", "second.bin", MutableSizeSource(500L), ByteArray(32))
+            assertEquals("active accepted upload area must stay intact", "area-1", upGuest.sending?.area)
+            assertEquals("active accepted upload size must stay intact", 1000L, upGuest.sending?.size)
+            upGuest.end()
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 }

@@ -470,13 +470,70 @@ private fun HopSourceFilterAndPagerRow(
     }
 }
 
+/** Pure JVM-testable browse-source filter resolver keeping local evidence for filtered offline badges (INV-5D-06). */
+internal fun <T> mergeScopedNetworkBrowseItems(
+    sourceFilter: String,
+    localOnly: List<T>,
+    networkItems: List<T>,
+    localUriOf: (T) -> String,
+    networkKeyOf: (T) -> String,
+    copyRecords: Map<String, HopLocalCopyRecord>,
+    activeTree: String?,
+    markLocalWithNetworkLink: (T, T) -> T,
+    markNetworkHasOfflineCopy: (T) -> T,
+    verifyLocalContent: (HopLocalCopyRecord, T, T) -> Boolean,
+): List<T> = HopUnifiedLibraryMerger.mergeUnifiedItems(
+    localItems = localOnly,
+    networkItems = networkItems,
+    localUriOf = localUriOf,
+    networkKeyOf = networkKeyOf,
+    copyRecords = copyRecords,
+    preferLocalInUnified = sourceFilter == "ALL",
+    markLocalWithNetworkLink = markLocalWithNetworkLink,
+    markNetworkHasOfflineCopy = markNetworkHasOfflineCopy,
+    expectedTreeUri = activeTree,
+    isTrustedRecord = verifyLocalContent,
+)
+
+internal fun mergeScopedNetworkBrowseTracks(
+    sourceFilter: String,
+    localOnly: List<HopTrack>,
+    networkTracks: List<HopTrack>,
+    copyRecords: Map<String, HopLocalCopyRecord>,
+    activeTree: String?,
+    verifyLocalContent: (HopLocalCopyRecord, HopTrack, HopTrack) -> Boolean,
+): List<HopTrack> = mergeScopedNetworkBrowseItems(
+    sourceFilter = sourceFilter,
+    localOnly = localOnly,
+    networkItems = networkTracks,
+    localUriOf = { it.uri.toString() },
+    networkKeyOf = { HopUnifiedLibraryMerger.canonicalDownloadKey(it) },
+    copyRecords = copyRecords,
+    activeTree = activeTree,
+    markLocalWithNetworkLink = { local, net ->
+        local.copy(
+            hasLocalCopy = true,
+            sourceAvailable = true,
+            linkedNetworkSourceName = net.sourceName,
+            linkedNetworkSourceKind = net.sourceKind,
+            linkedNetworkSourceId = net.sourceId,
+            linkedNetworkUri = net.uri,
+            linkedNetworkAvailable = net.sourceAvailable,
+            folderArtUri = local.folderArtUri ?: net.folderArtUri,
+            backArtUri = local.backArtUri ?: net.backArtUri,
+        )
+    },
+    markNetworkHasOfflineCopy = { net -> net.copy(hasLocalCopy = true) },
+    verifyLocalContent = verifyLocalContent,
+)
+
 private fun resolveFilteredBrowseTracks(
     tracks: List<HopTrack>,
     sourceFilter: String,
     scopedNetPage: HopNetworkIndexDb.TrackPageResult,
     browseLimit: Int,
 ): List<HopTrack> = when {
-    sourceFilter == "LOCAL" -> filterTracksBySource(tracks, sourceFilter)
+    sourceFilter == "LOCAL" || sourceFilter == "SD_CARD" -> filterTracksBySource(tracks, sourceFilter)
     sourceFilter != "ALL" -> scopedNetPage.tracks
     browseLimit > HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW && scopedNetPage.tracks.isNotEmpty() -> scopedNetPage.tracks
     else -> tracks
@@ -494,12 +551,13 @@ private fun rememberScopedNetworkPage(
     val downloader = remember(ctx) { HopNetworkDownloader.shared(ctx) }
     val netIdxVer by netManager.indexVersionFlow.collectAsState()
     val localDlVer by downloader.localChangeVersionFlow.collectAsState()
+    val localOnly = remember(tracks) { tracks.filter { !it.isNetwork } }
     val scopedNetPage by produceState(
         initialValue = HopNetworkIndexDb.TrackPageResult(emptyList(), false, 0, 0),
         key1 = sourceFilter,
-        key2 = "$browseLimit|$netIdxVer|$localDlVer|${netRoots.size}",
+        key2 = "$browseLimit|$netIdxVer|$localDlVer|${netRoots.size}|${localOnly.size}",
     ) {
-        value = if (sourceFilter == "LOCAL") {
+        value = if (sourceFilter == "LOCAL" || sourceFilter == "SD_CARD") {
             HopNetworkIndexDb.TrackPageResult(emptyList(), false, 0, 0)
         } else {
             withContext(Dispatchers.IO) {
@@ -509,25 +567,25 @@ private fun rememberScopedNetworkPage(
                         val nasProfiles = netManager.profiles().filter { it.enabled && it.sourceKind == HopSourceKind.NAS }.map { it.id }.toSet()
                         netRoots.filter { it.enabled && it.profileId in nasProfiles }.map { it.id }.toSet()
                     }
-                    sourceFilter == "NET" -> {
+                    sourceFilter == "NET" || sourceFilter == "NETWORK_SHARE" -> {
                         val shareProfiles = netManager.profiles().filter { it.enabled && it.sourceKind == HopSourceKind.NETWORK_SHARE }.map { it.id }.toSet()
                         netRoots.filter { it.enabled && it.profileId in shareProfiles }.map { it.id }.toSet()
                     }
+                    sourceFilter != "ALL" && netRoots.any { it.id == sourceFilter } -> setOf(sourceFilter)
                     else -> null
                 }
                 val page = netManager.loadCachedNetworkTracksPage(filterRootIds = rootIds, limit = browseLimit, offset = 0)
                 if (sourceFilter == "ALL" && browseLimit <= HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW) {
                     page
                 } else {
-                    val localOnly = tracks.filter { !it.isNetwork }
                     val activeTree = HopCrate.savedFolder(ctx)?.toString()
                     val copyRecords = runCatching { downloader.registry.allRecords() }.getOrDefault(emptyMap())
-                    val merged = HopUnifiedLibraryMerger.mergeTracks(
-                        localTracks = if (sourceFilter == "ALL") localOnly else emptyList(),
+                    val merged = mergeScopedNetworkBrowseTracks(
+                        sourceFilter = sourceFilter,
+                        localOnly = localOnly,
                         networkTracks = page.tracks,
                         copyRecords = copyRecords,
-                        preferLocalInUnified = sourceFilter == "ALL",
-                        expectedTreeUri = activeTree,
+                        activeTree = activeTree,
                         verifyLocalContent = { rec, loc, netTrack ->
                             downloader.verifyRecordForBrowse(rec, loc, netTrack, activeTree)
                         },

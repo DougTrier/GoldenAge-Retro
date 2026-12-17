@@ -32,6 +32,8 @@ import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -108,6 +110,8 @@ internal data class HopTrack(
     val sourceName: String = "Local Music",
     val sourceAvailable: Boolean = true,
     val canonicalSourcePath: String = "",
+    /** Full share-scoped canonical file identity (`host:port/share/relPath`) preventing cross-share aliasing (INV-5D-05). */
+    val canonicalFileKey: String = "",
     val genre: String = "",
     val hasLocalCopy: Boolean = false,
     val linkedNetworkSourceName: String = "",
@@ -288,77 +292,93 @@ internal object HopCrate {
     fun ownsReadGrant(context: Context, uri: Uri): Boolean =
         savedFolder(context.applicationContext) == uri
 
+    private val rememberLock = Mutex()
+
     /**
      * Keeps durable read+write (or read-only fallback) authority for [folder] via the shared
-     * [HopFolderGrantCoordinator] (`INV-GB-02`): confirms durable authority BEFORE committing the new
-     * selection, keeps the previous selection on failure, and releases ONLY flags no remaining
-     * owner (Library, Emulator SAF, RetroArch, ConvertedJavaGames) requires.
+     * [HopFolderGrantCoordinator] (`INV-GB-02`, `INV-5D-03`): serializes overlapping switches, confirms durable
+     * authority BEFORE committing the new selection, keeps the previous selection on failure, and re-verifies all
+     * owners (Library, Emulator SAF, RetroArch, ConvertedJavaGames, GameCopies, BBS) inside `TreeGrantChanges` before
+     * releasing any flags.
      */
     suspend fun rememberAsync(context: Context, folder: Uri): Boolean = withContext(Dispatchers.IO) {
-        val app = context.applicationContext
-        val resolver = app.contentResolver
-        val previous = savedFolder(app)
-        val activeLibraryUris: Set<Uri>? = try {
-            // INV-FA-07: strict folder read returns null on DB/store failure so unknown ownership blocks grant release.
-            LibraryFolderSelection.open(app).foldersStrict()?.mapNotNull { it.location?.toUri() }?.toSet()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null // Conservative: unknown ownership blocks release (`INV-GB-02`).
-        }
-        fun isOwnAppProvider(uri: Uri): Boolean =
-            uri.authority?.startsWith("${app.packageName}.") == true
-        val ledger = object : HopFolderGrantCoordinator.GrantLedger<Uri> {
-            override fun takeReadWrite(uri: Uri): Boolean = TreeGrantChanges.change(uri) {
-                runCatching {
-                    resolver.takePersistableUriPermission(
-                        uri,
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-                    )
-                }.isSuccess
+        rememberLock.withLock {
+            val app = context.applicationContext
+            val resolver = app.contentResolver
+            val previous = savedFolder(app)
+            val activeLibraryUris: Set<Uri>? = try {
+                // INV-FA-07: strict folder read returns null on DB/store failure so unknown ownership blocks grant release.
+                LibraryFolderSelection.open(app).foldersStrict()?.mapNotNull { it.location?.toUri() }?.toSet()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null // Conservative: unknown ownership blocks release (`INV-GB-02`).
             }
-
-            override fun takeRead(uri: Uri): Boolean = TreeGrantChanges.change(uri) {
-                runCatching {
-                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }.isSuccess
-            }
-
-            override fun hasPersistedRead(uri: Uri): Boolean = runCatching {
-                isOwnAppProvider(uri) ||
-                    resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
-            }.getOrDefault(false)
-
-            override fun hasPersistedWrite(uri: Uri): Boolean = runCatching {
-                isOwnAppProvider(uri) ||
-                    resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
-            }.getOrDefault(false)
-
-            override fun otherOwnerNeedsRead(uri: Uri): Boolean {
-                if (EmulatorDataTrees.contains(uri) || isOwnAppProvider(uri)) return true
-                if (RetroArchSystemFolder.ownsReadGrant(app, uri)) return true
-                if (ConvertedJavaGames.ownsReadGrant(app, uri)) return true
-                if (activeLibraryUris == null || uri in activeLibraryUris) return true
-                return hasExternalWriteOwner(app, uri)
-            }
-
-            override fun otherOwnerNeedsWrite(uri: Uri): Boolean {
-                if (EmulatorDataTrees.contains(uri) || isOwnAppProvider(uri)) return true
-                if (ConvertedJavaGames.ownsReadGrant(app, uri)) return true
-                return hasExternalWriteOwner(app, uri)
-            }
-
-            override fun releaseFlags(uri: Uri, flags: Int) {
-                if (flags == 0 || isOwnAppProvider(uri) || EmulatorDataTrees.contains(uri)) return
-                TreeGrantChanges.change(uri) {
-                    runCatching { resolver.releasePersistableUriPermission(uri, flags) }
+            fun isOwnAppProvider(uri: Uri): Boolean =
+                uri.authority?.startsWith("${app.packageName}.") == true
+            val ledger = object : HopFolderGrantCoordinator.GrantLedger<Uri> {
+                override fun takeReadWrite(uri: Uri): Boolean = TreeGrantChanges.change(uri) {
+                    runCatching {
+                        resolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                        )
+                    }.isSuccess
                 }
-            }
 
-            override fun saveSelection(uri: Uri): Boolean =
-                commitSelectionPreference(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE), uri.toString())
+                override fun takeRead(uri: Uri): Boolean = TreeGrantChanges.change(uri) {
+                    runCatching {
+                        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }.isSuccess
+                }
+
+                override fun hasPersistedRead(uri: Uri): Boolean = runCatching {
+                    isOwnAppProvider(uri) ||
+                        resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
+                }.getOrDefault(false)
+
+                override fun hasPersistedWrite(uri: Uri): Boolean = runCatching {
+                    isOwnAppProvider(uri) ||
+                        resolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+                }.getOrDefault(false)
+
+                override fun otherOwnerNeedsRead(uri: Uri): Boolean {
+                    if (savedFolder(app) == uri) return true
+                    if (EmulatorDataTrees.contains(uri) || isOwnAppProvider(uri)) return true
+                    if (RetroArchSystemFolder.ownsReadGrant(app, uri)) return true
+                    if (ConvertedJavaGames.ownsReadGrant(app, uri)) return true
+                    if (activeLibraryUris == null || uri in activeLibraryUris) return true
+                    return hasExternalWriteOwner(app, uri)
+                }
+
+                override fun otherOwnerNeedsWrite(uri: Uri): Boolean {
+                    if (savedFolder(app) == uri) return true
+                    if (EmulatorDataTrees.contains(uri) || isOwnAppProvider(uri)) return true
+                    if (ConvertedJavaGames.ownsReadGrant(app, uri)) return true
+                    return hasExternalWriteOwner(app, uri)
+                }
+
+                override fun releaseFlags(uri: Uri, flags: Int) {
+                    if (flags == 0 || isOwnAppProvider(uri) || EmulatorDataTrees.contains(uri)) return
+                    TreeGrantChanges.change(uri) {
+                        var safeFlags = flags
+                        if ((safeFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION) != 0 && otherOwnerNeedsRead(uri)) {
+                            safeFlags = safeFlags and Intent.FLAG_GRANT_READ_URI_PERMISSION.inv()
+                        }
+                        if ((safeFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION) != 0 && otherOwnerNeedsWrite(uri)) {
+                            safeFlags = safeFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION.inv()
+                        }
+                        if (safeFlags != 0) {
+                            runCatching { resolver.releasePersistableUriPermission(uri, safeFlags) }
+                        }
+                    }
+                }
+
+                override fun saveSelection(uri: Uri): Boolean =
+                    commitSelectionPreference(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE), uri.toString())
+            }
+            HopFolderGrantCoordinator.switchFolder(previous, folder, ledger) is HopFolderGrantCoordinator.SwitchResult.Committed
         }
-        HopFolderGrantCoordinator.switchFolder(previous, folder, ledger) is HopFolderGrantCoordinator.SwitchResult.Committed
     }
 
     /**
@@ -381,7 +401,16 @@ internal object HopCrate {
         val prefFiles = prefsDir.listFiles { _, name ->
             name.endsWith(".xml") && name != "$PREFS.xml"
         } ?: return true // Conservative: unreadable shared_prefs directory blocks release (INV-FA-07).
-        return prefFiles.any { file ->
+        if (prefFiles.any { file ->
+                runCatching { file.length() > 512_000L || file.readText().contains(raw) }.getOrDefault(true)
+            }
+        ) {
+            return true
+        }
+        val stateFiles = app.filesDir.listFiles { file ->
+            file.isFile && (file.name == "game-copies.json" || file.name.startsWith("bbs"))
+        } ?: return true
+        return stateFiles.any { file ->
             runCatching { file.length() > 512_000L || file.readText().contains(raw) }.getOrDefault(true)
         }
     }

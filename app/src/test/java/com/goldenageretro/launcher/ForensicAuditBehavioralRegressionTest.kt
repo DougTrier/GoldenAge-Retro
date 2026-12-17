@@ -11,10 +11,17 @@ package com.goldenageretro.launcher
 
 import android.content.SharedPreferences
 import android.media.AudioManager
+import android.net.Uri
 import com.goldenageretro.launcher.appearance.BackgroundMusicFocusState
+import com.goldenageretro.launcher.apps.AppLibrary
+import com.goldenageretro.launcher.apps.AppsReopen
+import com.goldenageretro.launcher.art.KeyedArtWire
 import com.goldenageretro.launcher.art.MediaKind
+import com.goldenageretro.launcher.backup.BackupRestoreCoordinator
+import com.goldenageretro.launcher.backup.BackupSection
 import com.goldenageretro.launcher.backup.Backups
 import com.goldenageretro.launcher.backup.GameEditsBackup
+import com.goldenageretro.launcher.backup.SectionResult
 import com.goldenageretro.launcher.custom.CustomProviderFormState
 import com.goldenageretro.launcher.custom.CustomProviders
 import com.goldenageretro.launcher.custom.CustomTest
@@ -22,23 +29,34 @@ import com.goldenageretro.launcher.hop.GameLibraryShareUsage
 import com.goldenageretro.launcher.hop.HopCrate
 import com.goldenageretro.launcher.hop.HopCredentialRemovalOutcome
 import com.goldenageretro.launcher.hop.HopFolderGrantCoordinator
+import com.goldenageretro.launcher.hop.HopLocalCopyRecord
 import com.goldenageretro.launcher.hop.HopNetworkFolderRoot
 import com.goldenageretro.launcher.hop.HopNetworkOpResult
+import com.goldenageretro.launcher.hop.HopNetworkPaths
 import com.goldenageretro.launcher.hop.HopNetworkProfile
 import com.goldenageretro.launcher.hop.HopOwnershipTransitionCoordinator
 import com.goldenageretro.launcher.hop.HopSourceKind
 import com.goldenageretro.launcher.hop.HopStoreRead
+import com.goldenageretro.launcher.hop.HopTrack
+import com.goldenageretro.launcher.hop.HopUnifiedLibraryMerger
+import com.goldenageretro.launcher.hop.mergeScopedNetworkBrowseItems
 import com.goldenageretro.launcher.keys.RaResult
 import com.goldenageretro.launcher.keys.SteamClient
+import com.goldenageretro.launcher.scrape.MediaByteAdmission
 import com.goldenageretro.launcher.scrape.OneGameScrape
+import com.goldenageretro.launcher.scrape.ScrapeOutcome
 import com.goldenageretro.launcher.scrape.ScrapedFile
 import com.goldenageretro.launcher.scrape.ScrapedGame
+import com.goldenageretro.launcher.scrape.ScrapedMedia
 import com.goldenageretro.launcher.scrape.ScraperResult
 import com.goldenageretro.launcher.scrape.ScreenScraperClient
 import com.goldenageretro.launcher.smb.SmbShares
 import com.goldenageretro.launcher.transfer.TransferPage
 import com.goldenageretro.persistence.LibraryClearResult
+import com.goldenageretro.persistence.ScreenScraperGenreMap
+import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -141,18 +159,43 @@ class ForensicAuditBehavioralRegressionTest {
         )
         assertEquals(listOf(Backups.PlannedCollectionTarget(exportRacing1, false), Backups.PlannedCollectionTarget(exportRacing2, false)), replayPlan)
 
-        // Legacy unkeyed archive with two same-name collections must NOT merge them into one collection.
-        val legacyPlan = Backups.planCollectionRestore(
-            existing = existing,
-            entries = listOf(
-                Backups.ExportedCollectionIdentity(null, "Racing"),
-                Backups.ExportedCollectionIdentity(null, "Racing"),
-            ),
+        // Legacy unkeyed archive with two same-name collections must NOT collapse AND must replay idempotently (2 -> 2 -> 2).
+        val legacyStore = mutableListOf<Backups.ExistingCollectionIdentity>()
+        val legacyEntries = listOf(
+            Backups.ExportedCollectionIdentity(null, "Racing"),
+            Backups.ExportedCollectionIdentity(null, "Racing"),
         )
-        assertTrue(legacyPlan[0].create)
-        assertTrue(legacyPlan[1].create)
-        assertNotEquals(legacyPlan[0].id, legacyPlan[1].id)
-        assertNotEquals(localRacing, legacyPlan[0].id)
+        repeat(3) { pass ->
+            val p = Backups.planCollectionRestore(legacyStore, legacyEntries)
+            p.forEach { target ->
+                if (target.create) legacyStore.add(Backups.ExistingCollectionIdentity(target.id, "Racing", active = true))
+            }
+            assertEquals("legacy duplicate archive must stay at 2 collections on pass ${pass + 1}", 2, legacyStore.size)
+        }
+        assertNotEquals(legacyStore[0].id, legacyStore[1].id)
+
+        // Single legacy unkeyed entry against two unrelated existing namesakes creates once and stays 3 -> 3 -> 3.
+        val ambiguousStore = mutableListOf(
+            Backups.ExistingCollectionIdentity(UUID.randomUUID(), "Racing", active = true),
+            Backups.ExistingCollectionIdentity(UUID.randomUUID(), "Racing", active = true),
+        )
+        val singleLegacy = listOf(Backups.ExportedCollectionIdentity(null, "Racing"))
+        repeat(3) {
+            val p = Backups.planCollectionRestore(ambiguousStore, singleLegacy)
+            p.forEach { target ->
+                if (target.create) ambiguousStore.add(Backups.ExistingCollectionIdentity(target.id, "Racing", active = true))
+            }
+            assertEquals(3, ambiguousStore.size)
+        }
+
+        // Export -> Remove (active = false) -> Restore must plan REACTIVATE rather than CREATE (Register C1).
+        val removedId = UUID.randomUUID()
+        val reactivatePlan = Backups.planCollectionRestore(
+            existing = listOf(Backups.ExistingCollectionIdentity(removedId, "Favorites", active = false)),
+            entries = listOf(Backups.ExportedCollectionIdentity(removedId, "Favorites")),
+        )
+        assertEquals(Backups.CollectionPlanAction.REACTIVATE, reactivatePlan.single().action)
+        assertFalse(reactivatePlan.single().create)
     }
 
     /**
@@ -312,6 +355,38 @@ class ForensicAuditBehavioralRegressionTest {
         assertFalse("must not promise profile was preserved", failed.message.contains("preserved", ignoreCase = true))
         assertEquals("in-memory profiles synced to authoritative disk state", emptyList<HopNetworkProfile>(), memProfiles)
         assertEquals("in-memory roots synced to authoritative disk state", diskRoots, memRoots)
+
+        // Reopening split store reconciles orphan roots cleanly when write succeeds.
+        var reconciledRoots: List<HopNetworkFolderRoot> = diskRoots
+        val pruned = HopOwnershipTransitionCoordinator.reconcileOrphanRoots(
+            writeMutex = Mutex(),
+            readProfilesStrict = { HopStoreRead.Ready(emptyList()) },
+            readRootsStrict = { HopStoreRead.Ready(reconciledRoots) },
+            writeRoots = { reconciledRoots = it },
+            onCommittedRoots = { memRoots = it },
+        )
+        assertEquals(listOf(root), pruned.prunedOrphans)
+        assertTrue(pruned.remainingOrphans.isEmpty())
+        assertTrue(reconciledRoots.isEmpty())
+
+        // If pruning write fails, remainingOrphans is surfaced for explicit UI cleanup; unreadable profiles never prune.
+        val surfaced = HopOwnershipTransitionCoordinator.reconcileOrphanRoots(
+            writeMutex = Mutex(),
+            readProfilesStrict = { HopStoreRead.Ready(emptyList()) },
+            readRootsStrict = { HopStoreRead.Ready(diskRoots) },
+            writeRoots = { throw IOException("disk full") },
+            onCommittedRoots = { },
+        )
+        assertTrue(surfaced.writeFailed)
+        assertEquals(listOf(root), surfaced.remainingOrphans)
+        val unreadable = HopOwnershipTransitionCoordinator.reconcileOrphanRoots(
+            writeMutex = Mutex(),
+            readProfilesStrict = { HopStoreRead.Unreadable },
+            readRootsStrict = { HopStoreRead.Ready(diskRoots) },
+            writeRoots = { error("must never prune when profiles unreadable") },
+            onCommittedRoots = { },
+        )
+        assertTrue(unreadable.prunedOrphans.isEmpty())
     }
 
     /**
@@ -368,7 +443,7 @@ class ForensicAuditBehavioralRegressionTest {
      */
     @Test fun fa13_hopBrowseBindsProfileAndPathToConfirmedTuple() {
         val js = TransferPage.SCRIPT
-        assertTrue("hopBrowseState owns confirmed tuple", "var hopBrowseRev = 0, hopBrowseState = null;" in js)
+        assertTrue("hopBrowseState owns confirmed tuple", "var hopBrowseRev = 0, hopBrowseState = null" in js)
         assertTrue("hopDoBrowse resets stale browser before navigating", "hopResetBrowser();" in js.substringAfter("function hopDoBrowse(").substringBefore("function loadHopLibraries()"))
         assertTrue("hopUseFolder reads only from confirmed hopBrowseState", "if (!hopBrowseState || !hopBrowseState.path.length)" in js)
     }
@@ -393,11 +468,18 @@ class ForensicAuditBehavioralRegressionTest {
         assertFalse("late test result for B must not apply to C", form.applyTestResult(testTicket, CustomTest.NoGame))
         assertNull(form.test)
 
-        // Start Remove, then edit to Provider D before Remove completes.
+        // Start Save, edit definition, complete stale Save -> must NOT mutate status (INV-FA-14).
+        val saveTicket = form.captureTicket()
+        form.editDefinition("""{"origin":"https://beta.invalid"}""")
+        assertFalse(form.applySaveOutcome(saveTicket, CustomProviders.Saving.SAVED, 123))
+        assertNull("rejected stale save MUST NOT mutate displayed status", form.status)
+
+        // Start Remove, then edit to Provider D before Remove completes -> must NOT mutate status or fields.
         val removeTicket = form.captureTicket()
         form.editName("Provider D")
         assertFalse("pending remove must not clear newer Provider D fields", form.applyRemoved(removeTicket, true, 1, 2))
         assertEquals("Provider D", form.name)
+        assertNull("rejected stale remove MUST NOT mutate displayed status", form.status)
     }
 
     /**
@@ -431,9 +513,54 @@ class ForensicAuditBehavioralRegressionTest {
 
         assertFalse(ScreenScraperClient.hasAffirmativeGameJson("""{"response":{"jeu":{}}}"""))
         assertFalse(ScreenScraperClient.hasAffirmativeGameJson("""{"response":{"jeu":{"id":"123"}}}"""))
+        assertFalse(ScreenScraperClient.hasAffirmativeGameJson("""{"response":{"jeu":{"id":"123","genres":"bad"}}}"""))
         assertTrue(ScreenScraperClient.hasAffirmativeGameJson("""{"response":{"jeu":{"id":"123","noms":[{"text":"Chrono Trigger"}]}}}"""))
         assertFalse(ScreenScraperClient.hasAffirmativeGameEvidence(ScrapedGame(null, null, null, null, null, emptyMap())))
+        // Real production predicate rejects Observation.Rejected and empty Observation.Complete (INV-FA-16).
+        assertFalse(
+            "rejected genre payload + id must NOT count as affirmative game evidence",
+            ScreenScraperClient.hasAffirmativeGameEvidence(
+                ScrapedGame(
+                    id = "123",
+                    title = null,
+                    description = null,
+                    year = null,
+                    publisher = null,
+                    media = emptyMap(),
+                    genres = ScreenScraperGenreMap.Observation.Rejected(ScreenScraperGenreMap.Reason.MalformedPayload),
+                ),
+            ),
+        )
+        assertFalse(
+            "empty genre list + id must NOT count as affirmative game evidence",
+            ScreenScraperClient.hasAffirmativeGameEvidence(
+                ScrapedGame(
+                    id = "123",
+                    title = null,
+                    description = null,
+                    year = null,
+                    publisher = null,
+                    media = emptyMap(),
+                    genres = ScreenScraperGenreMap.Observation.Complete(1, 1, emptySet(), emptySet(), emptySet()),
+                ),
+            ),
+        )
         assertTrue(ScreenScraperClient.hasAffirmativeGameEvidence(ScrapedGame("123", "Chrono Trigger", null, null, null, emptyMap())))
+
+        // Media-only / ID-only ScrapedGame must NEVER wipe existing saved details.json.
+        val tmpRoot = Files.createTempDirectory("scrape-fa16").toFile()
+        try {
+            val store = ScrapedMedia(tmpRoot)
+            val gameDir = File(tmpRoot, "game-1").apply { mkdirs() }
+            val existingDetails = """{"screenscraper":"123","title":"Chrono Trigger","description":"Classic RPG","year":"1995","publisher":"Square"}"""
+            File(gameDir, "details.json").writeText(existingDetails, Charsets.UTF_8)
+            val idOnly = ScrapedGame("123", null, null, null, null, emptyMap())
+            val second = store.saveAcknowledged("game-1", idOnly, emptyMap(), details = true)
+            assertFalse("id-only payload must not report details written", second.details)
+            assertEquals("existing details.json must survive id-only response", existingDetails, File(gameDir, "details.json").readText(Charsets.UTF_8))
+        } finally {
+            tmpRoot.deleteRecursively()
+        }
     }
 
     /**
@@ -462,6 +589,24 @@ class ForensicAuditBehavioralRegressionTest {
         )
         assertEquals(0, detailsOnly.files.size)
         assertEquals(0, detailsOnly.fetchFailures)
+
+        // UI message selector distinguishes provider absence vs deliberate opt-out vs failure (INV-FA-17).
+        assertEquals(
+            R.string.scrape_saved_details,
+            savedScrapeNoFilesStringRes(ScrapeOutcome.Saved(files = 0, details = true, failures = 0, mediaOffered = false)),
+        )
+        assertEquals(
+            R.string.scrape_saved_details_only,
+            savedScrapeNoFilesStringRes(ScrapeOutcome.Saved(files = 0, details = true, failures = 0, mediaOffered = true)),
+        )
+        assertEquals(
+            R.string.scrape_save_partial,
+            savedScrapeNoFilesStringRes(ScrapeOutcome.Saved(files = 0, details = true, failures = 1, mediaOffered = true)),
+        )
+        assertEquals(
+            R.string.scrape_save_failed,
+            savedScrapeNoFilesStringRes(ScrapeOutcome.Saved(files = 0, details = false, failures = 1, mediaOffered = true)),
+        )
     }
 
     /**
@@ -536,5 +681,345 @@ class ForensicAuditBehavioralRegressionTest {
         assertTrue("onAccessibilityActivate = { if (!busy) awaitingAccessibleConfirm = true }" in panel)
         assertTrue("onClick(label = accessibilityActionLabel)" in panel)
         assertTrue("R.string.clear_confirm_now" in panel)
+    }
+
+    /**
+     * INV-5D-02: BackupRestoreCoordinator freezes the confirmed section selection before coroutine
+     * suspension so toggling sections while restore is in flight cannot alter the executed restore scope.
+     */
+    @Test fun fd02_backupRestoreFreezesConfirmedSelectionBeforeSuspension() = runBlocking {
+        val coordinator = BackupRestoreCoordinator()
+        val chosen = linkedSetOf(BackupSection.APPEARANCE)
+        val entered = CompletableDeferred<Unit>()
+        val proceed = CompletableDeferred<Unit>()
+        var executedSections: Set<BackupSection>? = null
+
+        val job = async {
+            coordinator.runRestore(chosen) { frozen, _ ->
+                entered.complete(Unit)
+                proceed.await()
+                executedSections = frozen
+                listOf(SectionResult(BackupSection.APPEARANCE, 1, 0, 0))
+            }
+        }
+        entered.await()
+        // Mutate the caller's mutable set while restore is suspended.
+        chosen.add(BackupSection.SETTINGS)
+        chosen.remove(BackupSection.APPEARANCE)
+        // Concurrent second restore is cleanly refused as BUSY.
+        val concurrent = coordinator.runRestore(setOf(BackupSection.SETTINGS)) { _, _ ->
+            error("concurrent restore must not execute")
+        }
+        assertNull(concurrent.results)
+        assertEquals(Backups.Failure.BUSY, concurrent.failure)
+
+        proceed.complete(Unit)
+        val outcome = job.await()
+        assertNotNull(outcome.results)
+        assertEquals("executed scope MUST match original frozen confirmation", setOf(BackupSection.APPEARANCE), executedSections)
+    }
+
+    /**
+     * INV-5D-03: Shared SMB ownership lock serializes Game Library folder registration against Hop
+     * profile credential retirement in both orders so a share cannot be forgotten while a game folder
+     * is registering on it.
+     */
+    @Test fun fd03_smbShareOwnershipLockSerializesGameRegistrationAndHopRetirement() = runBlocking {
+        val sharedOwnershipLock = Mutex()
+        val hopWriteLock = Mutex()
+        var sharePresent = true
+        var gameUsed = false
+        var forgotCalled = 0
+
+        // Order A: Game folder registration wins the lock first -> Hop sees USED and retains credentials.
+        sharedOwnershipLock.lock()
+        val hopJob = async {
+            HopOwnershipTransitionCoordinator.retireShareIfUnowned(
+                shareId = "share-x",
+                writeMutex = hopWriteLock,
+                readProfilesStrict = { HopStoreRead.Ready(emptyList()) },
+                isShareReserved = { false },
+                checkGameLibraryUsage = { if (gameUsed) GameLibraryShareUsage.USED else GameLibraryShareUsage.UNUSED },
+                sharePresence = { if (sharePresent) SmbShares.SharePresence.PRESENT else SmbShares.SharePresence.ABSENT },
+                forgetShareFromVault = { forgotCalled++; sharePresent = false; SmbShares.Forgetting.FORGOTTEN },
+                ownershipLock = sharedOwnershipLock,
+            )
+        }
+        gameUsed = true
+        sharedOwnershipLock.unlock()
+        assertEquals(HopCredentialRemovalOutcome.RETAINED_BY_GAME_LIBRARY, hopJob.await())
+        assertEquals(0, forgotCalled)
+        assertTrue(sharePresent)
+
+        // Order B: Hop retirement wins the lock first -> share becomes ABSENT before Game Library checks presence.
+        gameUsed = false
+        val retireOutcome = HopOwnershipTransitionCoordinator.retireShareIfUnowned(
+            shareId = "share-x",
+            writeMutex = hopWriteLock,
+            readProfilesStrict = { HopStoreRead.Ready(emptyList()) },
+            isShareReserved = { false },
+            checkGameLibraryUsage = { if (gameUsed) GameLibraryShareUsage.USED else GameLibraryShareUsage.UNUSED },
+            sharePresence = { if (sharePresent) SmbShares.SharePresence.PRESENT else SmbShares.SharePresence.ABSENT },
+            forgetShareFromVault = { forgotCalled++; sharePresent = false; SmbShares.Forgetting.FORGOTTEN },
+            ownershipLock = sharedOwnershipLock,
+        )
+        assertEquals(HopCredentialRemovalOutcome.CLEARED, retireOutcome)
+        assertFalse("subsequent game registration under shared lock sees share ABSENT", sharePresent)
+    }
+
+    /**
+     * INV-5D-04: Adding a Hop folder root re-validates parent profile existence and bound share
+     * inside `writeMutex` so concurrent profile removal or retargeting never commits an orphan root.
+     */
+    @Test fun fd04_addFolderRootRevalidatesProfileInsideWriteMutex() = runBlocking {
+        var persistedRoots = emptyList<HopNetworkFolderRoot>()
+        val removedResult = HopOwnershipTransitionCoordinator.addFolderRootLocked(
+            profileId = "p-gone",
+            effectiveShare = "Music",
+            cleanSub = "Rock",
+            displayName = "",
+            recursive = true,
+            writeMutex = Mutex(),
+            readProfilesStrict = { HopStoreRead.Ready(emptyList()) },
+            readRootsStrict = { HopStoreRead.Ready(persistedRoots) },
+            writeRoots = { persistedRoots = it },
+            nextRootId = { "r1" },
+            onCommittedRoots = { },
+        )
+        assertTrue(removedResult is HopNetworkOpResult.Failed)
+        assertEquals("not_found", (removedResult as HopNetworkOpResult.Failed).code)
+        assertTrue("removed profile must never produce an orphan root", persistedRoots.isEmpty())
+
+        val retargetedProfile = HopNetworkProfile("p1", "s1", "NAS", "nas", 445, "Beta", "", "u", HopSourceKind.NAS, true)
+        val wrongShareResult = HopOwnershipTransitionCoordinator.addFolderRootLocked(
+            profileId = "p1",
+            effectiveShare = "Alpha",
+            cleanSub = "",
+            displayName = "",
+            recursive = true,
+            writeMutex = Mutex(),
+            readProfilesStrict = { HopStoreRead.Ready(listOf(retargetedProfile)) },
+            readRootsStrict = { HopStoreRead.Ready(persistedRoots) },
+            writeRoots = { persistedRoots = it },
+            nextRootId = { "r1" },
+            onCommittedRoots = { },
+        )
+        assertTrue(wrongShareResult is HopNetworkOpResult.Failed)
+        assertEquals("entry", (wrongShareResult as HopNetworkOpResult.Failed).code)
+        assertTrue(persistedRoots.isEmpty())
+    }
+
+    /**
+     * INV-5D-05: Offline copy identity includes physical share scope so two shares on one whole-server
+     * profile never alias one verified local recording, while overlapping roots pointing at the same
+     * physical share+path share one key.
+     */
+    @Test fun fd05_offlineCopyKeyIncludesShareScopeWithoutCrossShareAliasing() {
+        val rel = "Album/01.wav"
+        val scanA = HopNetworkPaths.canonicalFileKey("nas", 445, "Alpha", rel)
+        val scanB = HopNetworkPaths.canonicalFileKey("nas", 445, "Beta", rel)
+        assertNotEquals(scanA, scanB)
+
+        // Full canonicalFileKey path: distinct across shares, identical for two roots hitting the same physical file.
+        val keyA1 = HopUnifiedLibraryMerger.canonicalDownloadKey("P", rel, "fixture://alpha/$rel", scanA)
+        val keyA2 = HopUnifiedLibraryMerger.canonicalDownloadKey("P", "01.wav", "fixture://alpha/$rel", scanA)
+        val keyB = HopUnifiedLibraryMerger.canonicalDownloadKey("P", rel, "fixture://beta/$rel", scanB)
+        assertNotEquals("separate shares must never alias one offline copy", keyA1, keyB)
+        assertEquals("two roots targeting the exact same physical file share one key", keyA1, keyA2)
+
+        // 3-arg fallback URI-only callers also stay distinct across shares.
+        val uriKeyA = HopUnifiedLibraryMerger.canonicalDownloadKey("P", rel, "fixture://alpha/$rel")
+        val uriKeyB = HopUnifiedLibraryMerger.canonicalDownloadKey("P", rel, "fixture://beta/$rel")
+        assertNotEquals("3-arg URI fallback must separate Alpha and Beta shares", uriKeyA, uriKeyB)
+    }
+
+    /**
+     * INV-5D-06: Filtered network library views (`NAS`, `NETWORK_SHARE`, per-root) pass local-copy
+     * evidence to the merger so verified offline badges survive filtering without showing unrelated local tracks.
+     */
+    @Test fun fd06_filteredNetworkViewsPreserveVerifiedOfflineBadgesWithoutUnrelatedLocals() {
+        data class Item(val uri: String, val key: String, val offline: Boolean = false)
+        val rel = "Album/01.wav"
+        val canonicalKey = HopNetworkPaths.canonicalFileKey("nas", 445, "Alpha", rel)
+        val downloadKey = HopUnifiedLibraryMerger.canonicalDownloadKey("P", rel, "fixture://alpha/$rel", canonicalKey)
+        val localItem = Item("content://local/01.wav", "")
+        val unrelatedLocal = Item("content://local/unrelated.wav", "")
+        val netItem = Item("content://net/alpha/Album/01.wav", downloadKey)
+        val rec = HopLocalCopyRecord(
+            localUri = localItem.uri,
+            byteSize = 1024L,
+            sha256 = "a".repeat(64),
+            destinationTreeUri = "content://tree",
+            remoteSizeBytes = 1024L,
+            remoteMtimeMs = 55L,
+            localLastModifiedMs = 44L,
+        )
+        val verifier: (HopLocalCopyRecord, Item, Item) -> Boolean = { r, _, _ ->
+            r.isTrustedFor("content://tree", 1024L, 55L, 1024L, 44L)
+        }
+
+        val allMerged = mergeScopedNetworkBrowseItems(
+            sourceFilter = "ALL",
+            localOnly = listOf(localItem, unrelatedLocal),
+            networkItems = listOf(netItem),
+            localUriOf = { it.uri },
+            networkKeyOf = { it.key },
+            copyRecords = mapOf(downloadKey to rec),
+            activeTree = "content://tree",
+            markLocalWithNetworkLink = { loc, _ -> loc.copy(offline = true) },
+            markNetworkHasOfflineCopy = { net -> net.copy(offline = true) },
+            verifyLocalContent = verifier,
+        )
+        assertEquals(2, allMerged.size)
+        assertTrue(allMerged.first { it.uri == localItem.uri }.offline)
+
+        for (filter in listOf("NAS", "root-1")) {
+            val filtered = mergeScopedNetworkBrowseItems(
+                sourceFilter = filter,
+                localOnly = listOf(localItem, unrelatedLocal),
+                networkItems = listOf(netItem),
+                localUriOf = { it.uri },
+                networkKeyOf = { it.key },
+                copyRecords = mapOf(downloadKey to rec),
+                activeTree = "content://tree",
+                markLocalWithNetworkLink = { loc, _ -> loc.copy(offline = true) },
+                markNetworkHasOfflineCopy = { net -> net.copy(offline = true) },
+                verifyLocalContent = verifier,
+            )
+            assertEquals("filtered view $filter must only show network rows", 1, filtered.size)
+            assertTrue("filtered view $filter MUST preserve verified offline badge", filtered.single().offline)
+        }
+    }
+
+    /**
+     * INV-5D-07: Local Hub Hop profile saves fence form clearing behind monotonic `hopFormRev` so an
+     * earlier save never wipes a newer user draft (also executed live in Node.js via GASS-ENG-BEHAVIOR).
+     */
+    @Test fun fd07_localHubHopSaveFencesClearBehindFormRevision() {
+        val js = TransferPage.SCRIPT
+        assertTrue("hopFormRev tracks Hop form edits", "hopFormRev++" in js)
+        assertTrue("hopSave clears form only when reqRev matches hopFormRev", "if (reqRev === hopFormRev)" in js)
+        assertTrue("loadHopLibraries exposes orphan roots cleanup", "Orphaned Folder References" in js)
+    }
+
+    /**
+     * INV-5D-08: Clearing or breaking a custom provider definition clears any typed secret draft so
+     * `origin A -> blank -> origin B` can never carry a secret typed for A onto origin B.
+     */
+    @Test fun fd08_customProviderClearsTypedKeyAcrossBlankOrInvalidIntermediateEdits() {
+        val form = CustomProviderFormState()
+        form.editHeader("X-Example")
+        form.editDefinition("""{"origin":"https://alpha.invalid"}""")
+        form.editKey("DUMMY-KEY-A")
+        assertEquals("DUMMY-KEY-A", form.key)
+
+        // Blank intermediate edit clears the draft immediately.
+        form.editDefinition("")
+        assertEquals("clearing definition MUST clear typed key immediately", "", form.key)
+        form.editDefinition("""{"origin":"https://beta.invalid"}""")
+        assertEquals("pasting origin B after blank MUST NOT carry origin A's key", "", form.key)
+
+        // Invalid/partial intermediate edit also clears the draft.
+        form.editKey("DUMMY-KEY-B")
+        form.editDefinition("{not-json")
+        assertEquals("invalid intermediate definition MUST clear typed key", "", form.key)
+        form.editDefinition("""{"origin":"https://gamma.invalid"}""")
+        assertEquals("", form.key)
+    }
+
+    /**
+     * INV-5D-11: External media admission rejects HTML/text error bodies and truncated images before
+     * disk publication, increments fetch failures, and preserves previously saved valid cover art.
+     */
+    @Test fun fd11_mediaByteAdmissionRejectsErrorBodiesAndPreservesGoodCoverArt() {
+        val validPng = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x02, 0x00, 0x00, 0x00, 0x90.toByte(), 0x77, 0x53, 0xDE.toByte(),
+            0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+            0xAE.toByte(), 0x42, 0x60, 0x82.toByte(),
+        )
+        val maintenanceBody = "maintenance".toByteArray(Charsets.UTF_8)
+        val truncatedPng = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
+
+        assertTrue(MediaByteAdmission.isValid(MediaKind.BOX, validPng))
+        assertTrue(KeyedArtWire.picture(validPng))
+        assertFalse(MediaByteAdmission.isValid(MediaKind.BOX, maintenanceBody))
+        assertFalse(KeyedArtWire.picture(maintenanceBody))
+        assertFalse(MediaByteAdmission.isValid(MediaKind.BOX, truncatedPng))
+        assertFalse(MediaByteAdmission.isValid(MediaKind.MANUAL, maintenanceBody))
+        assertTrue(MediaByteAdmission.isValid(MediaKind.MANUAL, "%PDF-1.7\n1 0 obj\n%%EOF".toByteArray()))
+        assertFalse(MediaByteAdmission.isValid(MediaKind.VIDEO, maintenanceBody))
+
+        val offer = mapOf(MediaKind.BOX to ScrapedFile("https://example.invalid/box.png", 64L, "png"))
+        val badBatch = OneGameScrape.collectFetchedMedia(
+            offered = offer,
+            selectedAllowed = setOf(MediaKind.BOX),
+            canFit = { _, _ -> true },
+            download = { _, _ -> maintenanceBody },
+            acceptBytes = { _, _ -> true },
+        )
+        assertEquals("error text body must never be accepted", 0, badBatch.files.size)
+        assertEquals("error text body must count as a failure", 1, badBatch.fetchFailures)
+
+        // Disk persistence boundary preserves previously valid art when a replacement attempt brings bad bytes.
+        val tmpRoot = Files.createTempDirectory("scrape-fd11").toFile()
+        try {
+            val store = ScrapedMedia(tmpRoot)
+            val game = ScrapedGame("1", "Test", null, null, null, emptyMap())
+            val first = store.saveAcknowledged("g1", game, mapOf(MediaKind.BOX to validPng), details = false)
+            assertEquals(1, first.files)
+            val second = store.saveAcknowledged("g1", game, mapOf(MediaKind.BOX to maintenanceBody), details = false)
+            assertEquals(0, second.files)
+            assertEquals(1, second.failures)
+            assertTrue(
+                "valid saved cover bytes must survive rejected replacement",
+                File(tmpRoot, "g1/box").readBytes().contentEquals(validPng),
+            )
+        } finally {
+            tmpRoot.deleteRecursively()
+        }
+    }
+
+    /**
+     * INV-5D-12: App actions reopen keys preserve profile serials, resolve the exact profile in both
+     * list orders, refuse ambiguous legacy multi-profile keys, and gate current-profile management.
+     */
+    @Test fun fd12_appActionsPreserveProfileSerialAndRefuseAmbiguousReopen() {
+        val saved = AppsReopen.Actions("com.example/.Main", userSerial = 10L)
+        val parsed = AppsReopen.parse(saved.key) as? AppsReopen.Actions
+        assertNotNull(parsed)
+        assertEquals("com.example/.Main", parsed?.component)
+        assertEquals(10L, parsed?.userSerial)
+
+        val personal = "personal" to ("com.example/.Main" to 0L)
+        val work = "work" to ("com.example/.Main" to 10L)
+        for (order in listOf(listOf(personal, work), listOf(work, personal))) {
+            val resolved = AppsReopen.resolveIdentityTarget(
+                items = order,
+                componentOf = { it.second.first },
+                serialOf = { it.second.second },
+                wanted = saved,
+            )
+            assertEquals("work", resolved?.first)
+
+            // Legacy unkeyed reopen key without serial MUST refuse ambiguous dual-profile match.
+            val ambiguous = AppsReopen.resolveIdentityTarget(
+                items = order,
+                componentOf = { it.second.first },
+                serialOf = { it.second.second },
+                wanted = AppsReopen.Actions("com.example/.Main", userSerial = null),
+            )
+            assertNull("ambiguous unkeyed reopen must return null", ambiguous)
+        }
+        // Single-profile legacy reopen still resolves unambiguously.
+        val single = AppsReopen.resolveIdentityTarget(
+            items = listOf(personal),
+            componentOf = { it.second.first },
+            serialOf = { it.second.second },
+            wanted = AppsReopen.Actions("com.example/.Main", userSerial = null),
+        )
+        assertEquals("personal", single?.first)
     }
 }

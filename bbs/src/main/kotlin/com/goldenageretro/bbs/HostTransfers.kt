@@ -202,7 +202,7 @@ internal class HostTransfers(private val files: FileAreas, private val clock: ()
             val d = downloads[friend.key] ?: continue
             if (files.entryFor(d.entry.id, friend.key) == null) {
                 downloads.remove(friend.key)
-                send(friend, SessionProtocol.REFUSED, mapOf("file" to d.entry.id, "reason" to "gone"))
+                send(friend, SessionProtocol.REFUSED, mapOf("file" to d.entry.id, "transfer" to d.id, "reason" to "gone"))
                 continue
             }
             while (true) {
@@ -227,7 +227,7 @@ internal class HostTransfers(private val files: FileAreas, private val clock: ()
                 if (chunk == null) {
                     downloads.remove(friend.key)
                     if (readFailed) {
-                        send(friend, SessionProtocol.REFUSED, mapOf("file" to d.entry.id, "reason" to "unreadable"))
+                        send(friend, SessionProtocol.REFUSED, mapOf("file" to d.entry.id, "transfer" to d.id, "reason" to "unreadable"))
                     }
                     break
                 }

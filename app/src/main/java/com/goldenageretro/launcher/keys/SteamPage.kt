@@ -142,7 +142,9 @@ private class SteamPageState(private val login: UserKeyLogin, private val cache:
             if (plan is SteamRefreshPlan.QueryTyped && result is RaResult.Ok) {
                 // A refused sign-in keeps the previous account's offline games. The cache checks its owner on read,
                 // including after a process stop between the saved sign-in and the replacement list.
-                if (login.save(expected, plan.steamId, plan.key) !is CredentialResult.Success) { status = SteamStatus.StoreUnavailable; return@launch }
+                val saved = login.save(expected, plan.steamId, plan.key)
+                if (request != revision) return@launch
+                if (saved !is CredentialResult.Success) { status = SteamStatus.StoreUnavailable; return@launch }
                 entryDraft.acceptedEntry(entryTicket)
                 val state = login.observe()
                 if (request != revision) return@launch

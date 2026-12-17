@@ -22,7 +22,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "docs/INVARIANTS.md"
-INV_RE = re.compile(r"\bINV-(?:(\d+)|(HOP-[A-Z0-9]+-\d+|GB-\d+|EX-\d+|FA-\d+))\b")
+INV_RE = re.compile(r"\bINV-(?:(\d+)|(HOP-[A-Z0-9]+-\d+|GB-\d+|EX-\d+|FA-\d+|5D-\d+))\b")
 FORBIDDEN_PERSONAL = re.compile(r"(?i)\bDoug\b|[A-Za-z]:\\|/home/|/Users/")
 PERSONAL_PAREN_RE = re.compile(r"\s*\([^)]*\bDoug\b[^)]*\)", re.I)
 LICENSE_HEADER_RE = re.compile(
@@ -36,7 +36,7 @@ CODE_START = (
     "expect", "for (", "while (", "try {", "catch ", "}", "{",
 )
 NOISE_ONLY = re.compile(
-    r"^(?:INV-(?:\d+|HOP-[A-Z0-9]+-\d+|GB-\d+|EX-\d+|FA-\d+)(?:\s*[,;/]\s*INV-(?:\d+|HOP-[A-Z0-9]+-\d+|GB-\d+|EX-\d+|FA-\d+))*\.?|baseline\s*\d+[^a-zA-Z]*|T\d+[-:\s]*|R\d+[-:\s]*)$",
+    r"^(?:INV-(?:\d+|HOP-[A-Z0-9]+-\d+|GB-\d+|EX-\d+|FA-\d+|5D-\d+)(?:\s*[,;/]\s*INV-(?:\d+|HOP-[A-Z0-9]+-\d+|GB-\d+|EX-\d+|FA-\d+|5D-\d+))*\.?|baseline\s*\d+[^a-zA-Z]*|T\d+[-:\s]*|R\d+[-:\s]*)$",
     re.I,
 )
 

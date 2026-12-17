@@ -68,7 +68,7 @@ internal fun KeyedArt.fetch(context: Context, gameId: String, title: String?, pl
         return FreeArtOutcome.Blocked(FreeArtStop.RateLimited)
     if (result !is HttpsResult.Answered || result.status != 200) return FreeArtOutcome.Unavailable
     val bytes = body.toByteArray()
-    if (!KeyedArtWire.picture(bytes)) return FreeArtOutcome.NotFound
+    if (!KeyedArtWire.picture(bytes)) return FreeArtOutcome.Unavailable
     val kept = ScrapedMedia(context).saveAcknowledged(gameId, ScrapedGame(null, null, null, null, null, emptyMap()),
         mapOf(MediaKind.BOX to bytes), details = false, source = source)
     return FreeArtOutcome.Saved(kept.files, kept.failures)
@@ -80,12 +80,9 @@ internal object KeyedArtWire {
     const val MAX_PICTURE = 8 * 1024 * 1024L
     val agent: String get() = "GoldenageRetro/${com.goldenageretro.launcher.BuildConfig.VERSION_NAME}"
 
-    /** A PNG, JPEG or WebP picture by its first bytes; anything else is never kept. */
-    fun picture(bytes: ByteArray): Boolean {
-        fun starts(vararg b: Int) = bytes.size > b.size && b.indices.all { bytes[it] == b[it].toByte() }
-        return starts(0x89, 0x50, 0x4E, 0x47) || starts(0xFF, 0xD8, 0xFF) ||
-            (starts(0x52, 0x49, 0x46, 0x46) && bytes.size > 12 && String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP")
-    }
+    /** Valid bounded PNG, JPEG or WebP picture with verified structural dimensions (INV-5D-11). */
+    fun picture(bytes: ByteArray): Boolean =
+        com.goldenageretro.launcher.scrape.MediaByteAdmission.isValid(MediaKind.PICTURE, bytes)
 
     /** The game's name without its file's tags, as free art cleans it. */
     fun name(title: String): String = FreeBoxArt.libraryName(title, fileLabel = true)

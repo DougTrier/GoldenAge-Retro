@@ -149,11 +149,27 @@ internal class PartitionedFolderWalker(
 
         /**
          * Decides whether an ambiguous contextual media directory (`images`, `media`, `manuals`, `snaps`, `snap`)
-         * beside scraper sidecars (`gamelist.xml` / `videos/`) must be kept (INV-FA-01).
-         * Keeps the directory whenever it contains at least one eligible game candidate or non-media subdirectory;
-         * prunes it only when every observed child is confirmed artwork/media/non-game.
+         * beside scraper sidecars (`gamelist.xml` / `videos/`) must be inspected/kept (INV-FA-01).
+         * Returns true whenever it contains at least one eligible game candidate OR any subdirectory that is not an
+         * unambiguous OS/game-data/unambiguous-media folder (including nested contextual folders like `media/images/`
+         * so nested ROMs such as `psx/media/images/Game.chd` are inspected before pruning).
          */
         internal fun shouldKeepContextualMediaDir(
+            fileNames: List<String>,
+            subDirNames: List<String>,
+            ancestors: List<String>,
+        ): Boolean {
+            if (fileNames.any { PlatformRecognition.nonGame(it, ancestors) == null }) return true
+            return subDirNames.any { name ->
+                val lower = name.lowercase(Locale.ROOT)
+                lower !in PRUNED_OS_DIRS &&
+                    lower !in PRUNED_GAME_DATA_DIRS &&
+                    lower !in PRUNED_MEDIA_DIRS
+            }
+        }
+
+        /** True only when [fileNames] or [subDirNames] immediately proves a contextual dir holds games or ordinary dirs. */
+        internal fun hasDirectGameOrOrdinarySubdir(
             fileNames: List<String>,
             subDirNames: List<String>,
             ancestors: List<String>,
@@ -679,18 +695,23 @@ internal class PartitionedFolderWalker(
             val nextFrontier = mutableListOf<FrontierNode>()
             for ((node, res) in waveResults) {
                 if (!res.complete) return@coroutineScope null
+                var deferContextualChildren = false
                 if (node.contextualMediaCandidate) {
                     // INV-FA-01: Never prune an ambiguous media folder (`images`, `media`, `snaps`, etc.)
-                    // before verifying it holds no eligible game candidates or non-media subdirectories.
-                    val keep = shouldKeepContextualMediaDir(
-                        fileNames = res.files.map { it.displayName },
-                        subDirNames = res.subDirs.mapNotNull { it.displayName },
-                        ancestors = res.ancestors,
-                    )
-                    if (!keep) continue
-                    node.pendingDir?.let { directories += it }
+                    // until every descendant (including nested contextual folders like `media/images/`) is checked.
+                    val directFiles = res.files.map { it.displayName }
+                    val directSubDirs = res.subDirs.mapNotNull { it.displayName }
+                    if (!shouldKeepContextualMediaDir(directFiles, directSubDirs, res.ancestors)) continue
+                    if (hasDirectGameOrOrdinarySubdir(directFiles, directSubDirs, res.ancestors)) {
+                        directories += node.pendingAncestors
+                    } else {
+                        // Only nested contextual media subdirs remain: inspect them before emitting ancestors.
+                        deferContextualChildren = true
+                    }
                 }
-                files.addAll(res.files)
+                if (!deferContextualChildren) {
+                    files.addAll(res.files)
+                }
                 if (res.subDirs.isEmpty() || res.depth >= MAX_SUBTREE_DEPTH) continue
 
                 // Detect unpacked Wii U Loadiine game folder signature: sibling `code` + `content` + `meta`
@@ -720,7 +741,7 @@ internal class PartitionedFolderWalker(
                         if (lower in PRUNED_OS_DIRS || lower in PRUNED_GAME_DATA_DIRS) continue
                         if (isWiiULoadiineRoot && (lower == "content" || lower == "meta")) continue
                         if (!pico8Context && lower in PRUNED_MEDIA_DIRS) continue
-                        if (!pico8Context && hasScraperLayout && lower in PRUNED_CONTEXTUAL_MEDIA_DIRS) {
+                        if (!pico8Context && (hasScraperLayout || deferContextualChildren) && lower in PRUNED_CONTEXTUAL_MEDIA_DIRS) {
                             contextualCandidate = true
                         }
                     }
@@ -734,12 +755,17 @@ internal class PartitionedFolderWalker(
                         )
                         if (!contextualCandidate) directories += observedDir
                         val nextAncestors = (listOf(name) + res.ancestors).take(PlatformRecognition.MAX_ANCESTOR_DEPTH)
+                        val nextPending = if (contextualCandidate) {
+                            (if (deferContextualChildren) node.pendingAncestors else emptyList()) + observedDir
+                        } else {
+                            emptyList()
+                        }
                         nextFrontier += FrontierNode(
                             parentId = obs.documentId,
                             ancestors = nextAncestors,
                             depth = res.depth + 1,
                             contextualMediaCandidate = contextualCandidate,
-                            pendingDir = if (contextualCandidate) observedDir else null,
+                            pendingAncestors = nextPending,
                         )
                     }
                 }
@@ -768,7 +794,7 @@ internal class PartitionedFolderWalker(
         val ancestors: List<String>,
         val depth: Int,
         val contextualMediaCandidate: Boolean = false,
-        val pendingDir: PartitionObservedDir? = null,
+        val pendingAncestors: List<PartitionObservedDir> = emptyList(),
     )
 
     private suspend fun readSingleDir(

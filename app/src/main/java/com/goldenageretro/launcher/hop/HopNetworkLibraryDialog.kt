@@ -215,6 +215,45 @@ private fun NetworkOverviewBody(
         statusBanner?.let { msg ->
             BasicText(msg, style = TextStyle(color = NetGreen, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold))
         }
+        val profileIds = remember(profiles) { profiles.mapTo(HashSet()) { it.id } }
+        val orphanRoots = remember(roots, profileIds) { roots.filter { it.profileId !in profileIds } }
+        if (orphanRoots.isNotEmpty()) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(NetCardBg)
+                    .border(1.dp, NetGold, RoundedCornerShape(8.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                BasicText(
+                    "Orphaned Folder References (${orphanRoots.size}) — parent server was removed. Remove these references safely (remote files are untouched):",
+                    style = TextStyle(color = NetGold, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                )
+                orphanRoots.forEach { orphan ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicText(
+                            "${orphan.displayName} (${orphan.share}/${orphan.subfolder})",
+                            style = TextStyle(color = NetCream, fontSize = 11.sp),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Action("Remove", theme, compact = true) {
+                            scope.launch {
+                                when (val res = manager.removeFolderRoot(orphan.id)) {
+                                    is HopNetworkOpResult.Ok -> onStatus("Removed orphaned folder reference '${orphan.displayName}'.")
+                                    is HopNetworkOpResult.Failed -> onStatus(res.message)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (profiles.isEmpty()) {
             Box(
                 Modifier
@@ -425,10 +464,118 @@ private fun NetworkProfileFormBody(
     var password by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(existing?.sourceKind ?: HopSourceKind.NAS) }
     var busy by remember { mutableStateOf(false) }
+    var formRev by remember { mutableStateOf(0L) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var feedbackError by remember { mutableStateOf(false) }
     var browsedFolders by remember { mutableStateOf<List<String>?>(null) }
     var browsePath by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    fun runTest() {
+        if (busy) return
+        val ticket = formRev
+        val hostSnap = host; val shareSnap = share; val subSnap = subfolder
+        val userSnap = user; val domainSnap = domain; val passSnap = password
+        busy = true; feedbackError = false; feedback = "Testing SMB 3.1.1 encrypted connection..."
+        scope.launch {
+            try {
+                val res = manager.testConnection(hostSnap, shareSnap, subSnap, userSnap, domainSnap, passSnap)
+                if (ticket == formRev) {
+                    when (res) {
+                        is HopNetworkOpResult.Ok -> { feedbackError = false; feedback = "Connected! Found ${res.value.size} entries." }
+                        is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
+                    }
+                }
+            } finally { busy = false }
+        }
+    }
+
+    fun runBrowse() {
+        if (busy) return
+        val ticket = formRev
+        val hostSnap = host; val shareSnap = share; val subSnap = subfolder
+        val userSnap = user; val domainSnap = domain; val passSnap = password
+        busy = true; feedbackError = false; feedback = "Browsing shares..."
+        scope.launch {
+            try {
+                val parsed = HopNetworkPaths.parseInput(hostSnap, shareSnap, subSnap)
+                val hostOnly = parsed?.host ?: hostSnap.trim()
+                val startPath = listOfNotNull(parsed?.share?.takeIf { it.isNotEmpty() }) +
+                    parsed?.subfolder?.takeIf { it.isNotEmpty() }?.split('/').orEmpty()
+                val res = manager.browseUnregistered(hostOnly, startPath.joinToString("/"), userSnap, domainSnap, passSnap)
+                if (ticket == formRev) {
+                    when (res) {
+                        is HopNetworkOpResult.Ok -> {
+                            browsePath = startPath; browsedFolders = res.value; feedbackError = false
+                            feedback = if (startPath.isEmpty()) "Select a share:" else "Browsing /${startPath.joinToString("/")}"
+                        }
+                        is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
+                    }
+                }
+            } finally { busy = false }
+        }
+    }
+
+    fun runSave() {
+        if (busy) return
+        val ticket = formRev
+        val nameSnap = displayName; val hostSnap = host; val shareSnap = share; val subSnap = subfolder
+        val userSnap = user; val domainSnap = domain; val passSnap = password; val kindSnap = kind
+        if (existing != null && passSnap.isEmpty()) {
+            val connectionEdited = !hostSnap.trim().equals(existing.host, ignoreCase = true) ||
+                !userSnap.trim().equals(existing.user, ignoreCase = true) ||
+                !domainSnap.trim().equals(existing.domain, ignoreCase = true) ||
+                !shareSnap.trim().equals(existing.boundShare, ignoreCase = true) || subSnap.isNotBlank()
+            if (connectionEdited) {
+                feedbackError = true; feedback = "Enter the server password to update host, share, or account details."
+                return
+            }
+            busy = true
+            scope.launch {
+                try {
+                    val res = manager.updateProfile(existing.id, displayName = nameSnap, sourceKind = kindSnap)
+                    if (ticket == formRev) when (res) {
+                        is HopNetworkOpResult.Ok -> onSaved("Updated ${res.value.displayName}.")
+                        is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
+                    }
+                } finally { busy = false }
+            }
+            return
+        }
+        busy = true; feedbackError = false; feedback = "Authenticating & storing in Vault..."
+        scope.launch {
+            try {
+                val res = manager.saveProfile(
+                    displayName = nameSnap, hostInput = hostSnap, shareInput = shareSnap, subfolderInput = subSnap,
+                    user = userSnap, domain = domainSnap, password = passSnap, sourceKind = kindSnap,
+                    existingProfileId = existing?.id, addInitialRoot = true, triggerScan = true,
+                )
+                if (ticket == formRev) when (res) {
+                    is HopNetworkOpResult.Ok -> {
+                        password = ""
+                        onSaved(formatSavedProfileMessage(res.value))
+                    }
+                    is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
+                }
+            } finally { busy = false }
+        }
+    }
+
+    fun stepBrowse(nextPath: List<String>) {
+        if (busy) return
+        val ticket = formRev
+        val hostOnly = HopNetworkPaths.parseInput(host)?.host ?: host.trim()
+        val userSnap = user; val domainSnap = domain; val passSnap = password
+        busy = true
+        scope.launch {
+            try {
+                val r = manager.browseUnregistered(hostOnly, nextPath.joinToString("/"), userSnap, domainSnap, passSnap)
+                if (ticket == formRev) when (r) {
+                    is HopNetworkOpResult.Ok -> { browsePath = nextPath; browsedFolders = r.value; feedbackError = false }
+                    is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = r.message }
+                }
+            } finally { busy = false }
+        }
+    }
 
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -437,99 +584,9 @@ private fun NetworkProfileFormBody(
                 style = TextStyle(color = NetGold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 14.sp),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Action("Test", theme, compact = true) {
-                    if (busy) return@Action
-                    busy = true; feedbackError = false; feedback = "Testing SMB 3.1.1 encrypted connection..."
-                    scope.launch {
-                        val res = manager.testConnection(host, share, subfolder, user, domain, password)
-                        busy = false
-                        when (res) {
-                            is HopNetworkOpResult.Ok -> { feedbackError = false; feedback = "Connected! Found ${res.value.size} entries." }
-                            is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
-                        }
-                    }
-                }
-                Action("Browse", theme, compact = true) {
-                    if (busy) return@Action
-                    busy = true; feedbackError = false; feedback = "Browsing shares..."
-                    scope.launch {
-                        val parsed = HopNetworkPaths.parseInput(host, share, subfolder)
-                        val hostOnly = parsed?.host ?: host.trim()
-                        val startPath = listOfNotNull(
-                            parsed?.share?.takeIf { it.isNotEmpty() },
-                        ) + parsed?.subfolder?.takeIf { it.isNotEmpty() }?.split('/').orEmpty()
-                        val res = manager.browseUnregistered(hostOnly, startPath.joinToString("/"), user, domain, password)
-                        busy = false
-                        when (res) {
-                            is HopNetworkOpResult.Ok -> {
-                                browsePath = startPath
-                                browsedFolders = res.value
-                                feedbackError = false
-                                feedback = if (startPath.isEmpty()) "Select a share:" else "Browsing /${startPath.joinToString("/")}"
-                            }
-                            is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
-                        }
-                    }
-                }
-                Action("Save", theme, primary = true, compact = true) {
-                    if (busy) return@Action
-                    if (existing != null && password.isEmpty()) {
-                        val connectionEdited = !host.trim().equals(existing.host, ignoreCase = true) ||
-                            !user.trim().equals(existing.user, ignoreCase = true) ||
-                            !domain.trim().equals(existing.domain, ignoreCase = true) ||
-                            !share.trim().equals(existing.boundShare, ignoreCase = true) ||
-                            subfolder.isNotBlank()
-                        if (connectionEdited) {
-                            feedbackError = true
-                            feedback = "Enter the server password to update host, share, or account details."
-                            return@Action
-                        }
-                        busy = true
-                        scope.launch {
-                            val res = manager.updateProfile(existing.id, displayName = displayName, sourceKind = kind)
-                            busy = false
-                            when (res) {
-                                is HopNetworkOpResult.Ok -> onSaved("Updated ${res.value.displayName}.")
-                                is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
-                            }
-                        }
-                        return@Action
-                    }
-                    busy = true; feedbackError = false; feedback = "Authenticating & storing in Vault..."
-                    scope.launch {
-                        val res = manager.saveProfile(
-                            displayName = displayName,
-                            hostInput = host,
-                            shareInput = share,
-                            subfolderInput = subfolder,
-                            user = user,
-                            domain = domain,
-                            password = password,
-                            sourceKind = kind,
-                            existingProfileId = existing?.id,
-                            addInitialRoot = true,
-                            triggerScan = true,
-                        )
-                        busy = false
-                        when (res) {
-                            is HopNetworkOpResult.Ok -> {
-                                password = ""
-                                val receipt = res.value
-                                val prof = receipt.profile
-                                val root = receipt.initialRoot
-                                val msg = when {
-                                    root != null && receipt.scanStarted -> "Saved ${prof.displayName} & scanning ${root.displayName}."
-                                    root != null && receipt.scanAdmission == HopScanAdmission.ROOT_DISABLED ->
-                                        "Saved ${prof.displayName}. Folder '${root.displayName}' is disabled — enable it to scan."
-                                    root != null -> "Saved ${prof.displayName} (${root.displayName})."
-                                    else -> "Saved ${prof.displayName}. Tap '+ Add Folder' to choose music folders."
-                                }
-                                onSaved(msg)
-                            }
-                            is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = res.message }
-                        }
-                    }
-                }
+                Action("Test", theme, compact = true, action = ::runTest)
+                Action("Browse", theme, compact = true, action = ::runBrowse)
+                Action("Save", theme, primary = true, compact = true, action = ::runSave)
                 Action("Back", theme, compact = true) { if (!busy) onBack() }
             }
         }
@@ -538,22 +595,24 @@ private fun NetworkProfileFormBody(
             style = TextStyle(color = NetMuted, fontSize = 10.5.sp),
         )
         feedback?.let { Copy(it, theme, MetricRole.CAPTION, if (feedbackError) ColorRole.ACCENT else ColorRole.MUTED) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { SignInField(theme, "Friendly Name (e.g. Studio NAS)", displayName, secret = false) { displayName = it.take(120) } }
-            Action("Type: ${kind.label}", theme, compact = true) {
-                kind = if (kind == HopSourceKind.NAS) HopSourceKind.NETWORK_SHARE else HopSourceKind.NAS
-            }
-        }
-        SignInField(theme, "Server / IP / UNC (e.g. NAS or \\\\192.168.1.100\\Share\\Music)", host, secret = false) { host = it.take(512) }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) { SignInField(theme, "SMB Share (optional)", share, secret = false) { share = it.take(255) } }
-            Box(Modifier.weight(1f)) { SignInField(theme, "Subfolder (optional)", subfolder, secret = false) { subfolder = it.take(255) } }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.weight(1f)) { SignInField(theme, "Username", user, secret = false) { user = it.take(256) } }
-            Box(Modifier.weight(1f)) { SignInField(theme, "Domain / Workgroup (optional)", domain, secret = false) { domain = it.take(256) } }
-        }
-        SignInField(theme, if (existing == null) "Password" else "Password (leave blank to keep existing)", password, secret = true) { password = it.take(512) }
+        NetworkProfileFormFields(
+            theme = theme, existing = existing, busy = busy, displayName = displayName, kind = kind,
+            host = host, share = share, subfolder = subfolder, user = user, domain = domain, password = password,
+            onDisplayName = { displayName = it.take(120); formRev++ },
+            onToggleKind = { kind = if (kind == HopSourceKind.NAS) HopSourceKind.NETWORK_SHARE else HopSourceKind.NAS; formRev++ },
+            onHost = {
+                val next = it.take(512)
+                if (next != host) { host = next; password = ""; browsedFolders = null; feedback = null; formRev++ }
+            },
+            onShare = { share = it.take(255); formRev++ },
+            onSubfolder = { subfolder = it.take(255); formRev++ },
+            onUser = {
+                val next = it.take(256)
+                if (next != user) { user = next; password = ""; browsedFolders = null; feedback = null; formRev++ }
+            },
+            onDomain = { domain = it.take(256); formRev++ },
+            onPassword = { password = it.take(512); feedback = null; formRev++ },
+        )
         val dirs = browsedFolders
         if (dirs != null) {
             NetworkUnregisteredBrowsePanel(
@@ -561,45 +620,70 @@ private fun NetworkProfileFormBody(
                 browsePath = browsePath,
                 dirs = dirs,
                 busy = busy,
-                onUp = {
-                    if (busy) return@NetworkUnregisteredBrowsePanel
-                    val hostOnly = HopNetworkPaths.parseInput(host)?.host ?: host.trim()
-                    val up = browsePath.dropLast(1)
-                    busy = true
-                    scope.launch {
-                        val r = manager.browseUnregistered(hostOnly, up.joinToString("/"), user, domain, password)
-                        busy = false
-                        when (r) {
-                            is HopNetworkOpResult.Ok -> { browsePath = up; browsedFolders = r.value; feedbackError = false }
-                            is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = r.message }
-                        }
-                    }
-                },
+                onUp = { stepBrowse(browsePath.dropLast(1)) },
                 onUseFolder = {
-                    val hostOnly = HopNetworkPaths.parseInput(host)?.host ?: host.trim()
-                    host = hostOnly
-                    share = browsePath.first()
-                    subfolder = browsePath.drop(1).joinToString("/")
-                    browsedFolders = null
-                    feedbackError = false
-                    feedback = "Selected \\\\$hostOnly\\$share" + if (subfolder.isNotEmpty()) "\\$subfolder" else ""
-                },
-                onOpenDir = { dir ->
                     if (busy) return@NetworkUnregisteredBrowsePanel
                     val hostOnly = HopNetworkPaths.parseInput(host)?.host ?: host.trim()
-                    val next = browsePath + dir
-                    busy = true
-                    scope.launch {
-                        val r = manager.browseUnregistered(hostOnly, next.joinToString("/"), user, domain, password)
-                        busy = false
-                        when (r) {
-                            is HopNetworkOpResult.Ok -> { browsePath = next; browsedFolders = r.value; feedbackError = false }
-                            is HopNetworkOpResult.Failed -> { feedbackError = true; feedback = r.message }
-                        }
-                    }
+                    host = hostOnly; share = browsePath.first(); subfolder = browsePath.drop(1).joinToString("/")
+                    browsedFolders = null; feedbackError = false
+                    feedback = "Selected \\\\$hostOnly\\$share" + if (subfolder.isNotEmpty()) "\\$subfolder" else ""
+                    formRev++
                 },
+                onOpenDir = { dir -> stepBrowse(browsePath + dir) },
             )
         }
+    }
+}
+
+private fun formatSavedProfileMessage(receipt: HopSavedProfileReceipt): String {
+    val prof = receipt.profile
+    val root = receipt.initialRoot
+    return when {
+        root != null && receipt.scanStarted -> "Saved ${prof.displayName} & scanning ${root.displayName}."
+        root != null && receipt.scanAdmission == HopScanAdmission.ROOT_DISABLED ->
+            "Saved ${prof.displayName}. Folder '${root.displayName}' is disabled — enable it to scan."
+        root != null -> "Saved ${prof.displayName} (${root.displayName})."
+        else -> "Saved ${prof.displayName}. Tap '+ Add Folder' to choose music folders."
+    }
+}
+
+@Composable
+private fun NetworkProfileFormFields(
+    theme: Theme,
+    existing: HopNetworkProfile?,
+    busy: Boolean,
+    displayName: String,
+    kind: HopSourceKind,
+    host: String,
+    share: String,
+    subfolder: String,
+    user: String,
+    domain: String,
+    password: String,
+    onDisplayName: (String) -> Unit,
+    onToggleKind: () -> Unit,
+    onHost: (String) -> Unit,
+    onShare: (String) -> Unit,
+    onSubfolder: (String) -> Unit,
+    onUser: (String) -> Unit,
+    onDomain: (String) -> Unit,
+    onPassword: (String) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { SignInField(theme, "Friendly Name (e.g. Studio NAS)", displayName, secret = false) { if (!busy) onDisplayName(it) } }
+        Action("Type: ${kind.label}", theme, compact = true) { if (!busy) onToggleKind() }
+    }
+    SignInField(theme, "Server / IP / UNC (e.g. NAS or \\\\192.168.1.100\\Share\\Music)", host, secret = false) { if (!busy) onHost(it) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { SignInField(theme, "SMB Share (optional)", share, secret = false) { if (!busy) onShare(it) } }
+        Box(Modifier.weight(1f)) { SignInField(theme, "Subfolder (optional)", subfolder, secret = false) { if (!busy) onSubfolder(it) } }
+    }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(Modifier.weight(1f)) { SignInField(theme, "Username", user, secret = false) { if (!busy) onUser(it) } }
+        Box(Modifier.weight(1f)) { SignInField(theme, "Domain / Workgroup (optional)", domain, secret = false) { if (!busy) onDomain(it) } }
+    }
+    SignInField(theme, if (existing == null) "Password" else "Password (leave blank to keep existing)", password, secret = true) {
+        if (!busy) onPassword(it)
     }
 }
 

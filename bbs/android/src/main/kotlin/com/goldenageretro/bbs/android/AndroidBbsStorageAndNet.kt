@@ -182,21 +182,23 @@ internal object AndroidBbsStorage {
                 if (c.moveToFirst()) c.getString(0) else null
             }
         }.getOrNull() ?: uri.lastPathSegment ?: "file"
+        val uriText = uri.toString()
+        val alreadyHeld = uriText in currentRefs()
         val kept = runCatching {
             resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }.isSuccess
         val source = UriSource(resolver, uri)
         val sha = hashSource(source) ?: return@map AndroidBbs.ShareResult.NotShared(
             display, AndroidBbs.Reason.UNREADABLE,
-        ).also { if (kept) release(context, setOf(uri.toString())) }
+        ).also { if (kept && !alreadyHeld && uriText !in currentRefs()) release(context, setOf(uriText)) }
         try {
             publish(
-                { it.share(areaId, display, source, sha, uri.toString()) },
-                { it.publish(areaId, display, source, sha, uri.toString()) },
+                { it.share(areaId, display, source, sha, uriText) },
+                { it.publish(areaId, display, source, sha, uriText) },
             )
             AndroidBbs.ShareResult.Shared(SafeName.of(display) ?: display)
         } catch (e: Exception) {
-            if (kept && uri.toString() !in currentRefs()) release(context, setOf(uri.toString()))
+            if (kept && !alreadyHeld && uriText !in currentRefs()) release(context, setOf(uriText))
             val message = (e.cause ?: e).message.orEmpty()
             AndroidBbs.ShareResult.NotShared(
                 display,

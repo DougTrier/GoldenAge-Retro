@@ -128,10 +128,11 @@ internal fun GameStreamSection(theme: Theme) {
             PairStep.Idle -> {
                 AddressField(theme, draft) { draft = it }
                 Action(stringResource(R.string.gamestream_pair), theme, Modifier.fillMaxWidth(), primary = true) {
+                    val addressDraft = draft.trim()
                     step = PairStep.Checking
                     status = null
                     scope.launch {
-                        val checked = withContext(Dispatchers.IO) { GameStreamHosts.check(draft) }
+                        val checked = withContext(Dispatchers.IO) { GameStreamHosts.check(addressDraft) }
                         if (checked !is GameStreamCheck.Ready) {
                             status = res.getString(when (checked) {
                                 GameStreamCheck.NotAnAddress -> R.string.gamestream_not_address
@@ -156,7 +157,7 @@ internal fun GameStreamSection(theme: Theme) {
                         val result = withContext(Dispatchers.IO) { GameStreamHosts.pair(context, checked, pin) }
                         status = when (result) {
                             is GameStreamPairingResult.Paired -> res.getString(R.string.gamestream_paired,
-                                checked.name ?: draft.trim())
+                                checked.name ?: addressDraft)
                             GameStreamPairingResult.WrongPin -> res.getString(R.string.gamestream_wrong_pin)
                             GameStreamPairingResult.AlreadyPairing -> res.getString(R.string.gamestream_busy)
                             GameStreamPairingResult.BadSignature -> res.getString(R.string.gamestream_bad_signature)

@@ -322,6 +322,8 @@ internal object Backups {
     enum class Failure {
         /** What would be written is more than this device opens again: too many entries or bytes ([stage]). */
         TOO_LARGE,
+        /** Another restore is already running; nothing was changed (INV-5D-02). */
+        BUSY,
     }
 
     /**
@@ -680,7 +682,10 @@ internal object Backups {
      */
     suspend fun restore(context: Context, staged: StagedBackup, chosen: Set<BackupSection>,
         why: (Failure) -> Unit = {}): List<SectionResult>? {
-        if (!restoreLock.tryLock()) return null
+        if (!restoreLock.tryLock()) {
+            why(Failure.BUSY)
+            return null
+        }
         return try {
             restoreWrites.changingAsync { restoreSelected(context.applicationContext, staged, chosen, why) }
         } finally { restoreLock.unlock() }
@@ -751,46 +756,80 @@ internal object Backups {
         fresh: () -> java.util.UUID,
     ): Pair<java.util.UUID, Boolean> = existing[name]?.let { it to false } ?: (fresh() to true)
 
-    internal data class ExistingCollectionIdentity(val id: UUID, val name: String)
+    internal data class ExistingCollectionIdentity(
+        val id: UUID,
+        val name: String,
+        val active: Boolean = true,
+    )
 
     internal data class ExportedCollectionIdentity(val id: UUID?, val name: String)
 
-    internal data class PlannedCollectionTarget(val id: UUID, val create: Boolean)
+    internal enum class CollectionPlanAction { REUSE_ACTIVE, REACTIVATE, CREATE }
+
+    internal data class PlannedCollectionTarget(
+        val id: UUID,
+        val create: Boolean,
+        val action: CollectionPlanAction = if (create) CollectionPlanAction.CREATE else CollectionPlanAction.REUSE_ACTIVE,
+    )
+
+    /** Deterministic stable UUID for legacy unkeyed collection entries so repeated imports never multiply (INV-FA-05). */
+    internal fun legacyCollectionUuid(name: String, occurrenceIndex: Int): UUID =
+        UUID.nameUUIDFromBytes(
+            "gar-legacy-collection-v1:${name.trim().lowercase(java.util.Locale.ROOT)}#$occurrenceIndex"
+                .toByteArray(Charsets.UTF_8),
+        )
 
     /**
-     * Resolves collection restore targets without collapsing distinct same-name collections (INV-FA-05).
-     * Collections exported with portable UUIDs match only by UUID (preserving separate same-name collections and
-     * exact replay idempotence); legacy unkeyed exports match by name only when both archive and existing store contain
-     * a single unambiguous collection of that name.
+     * Resolves collection restore targets without collapsing distinct same-name collections, without growing on
+     * repeated legacy archive imports, and while explicitly reactivating soft-deleted matching UUIDs (INV-FA-05).
      */
     internal fun planCollectionRestore(
         existing: List<ExistingCollectionIdentity>,
         entries: List<ExportedCollectionIdentity>,
         fresh: () -> UUID = UUID::randomUUID,
     ): List<PlannedCollectionTarget> {
-        val existingIds = existing.map { it.id }.toHashSet()
-        val existingByName = existing.groupBy { it.name }
+        val existingById = existing.associateBy { it.id }
+        val activeExistingByName = existing.filter { it.active }.groupBy { it.name }
         val legacyArchiveNameCounts = entries.filter { it.id == null }.groupingBy { it.name }.eachCount()
-        val plannedIds = HashSet<UUID>(existingIds)
+        val legacyNameSeen = HashMap<String, Int>()
+        val plannedIds = HashSet<UUID>(existingById.keys)
         return entries.map { entry ->
             val portableId = entry.id
             if (portableId != null) {
-                if (portableId in existingIds) {
-                    PlannedCollectionTarget(portableId, create = false)
-                } else {
-                    plannedIds.add(portableId)
-                    PlannedCollectionTarget(portableId, create = true)
+                val found = existingById[portableId]
+                when {
+                    found != null && found.active ->
+                        PlannedCollectionTarget(portableId, create = false, action = CollectionPlanAction.REUSE_ACTIVE)
+                    found != null ->
+                        PlannedCollectionTarget(portableId, create = false, action = CollectionPlanAction.REACTIVATE)
+                    else -> {
+                        plannedIds.add(portableId)
+                        PlannedCollectionTarget(portableId, create = true, action = CollectionPlanAction.CREATE)
+                    }
                 }
             } else {
+                val occurrence = legacyNameSeen[entry.name] ?: 0
+                legacyNameSeen[entry.name] = occurrence + 1
+                val stableLegacyId = legacyCollectionUuid(entry.name, occurrence)
+                val existingLegacy = existingById[stableLegacyId]
                 val archiveCount = legacyArchiveNameCounts[entry.name] ?: 0
-                val localMatches = existingByName[entry.name].orEmpty()
-                if (archiveCount == 1 && localMatches.size == 1) {
-                    PlannedCollectionTarget(localMatches.single().id, create = false)
-                } else {
-                    var generated = fresh()
-                    while (generated in plannedIds) generated = fresh()
-                    plannedIds.add(generated)
-                    PlannedCollectionTarget(generated, create = true)
+                val activeMatches = activeExistingByName[entry.name].orEmpty()
+                when {
+                    existingLegacy != null && existingLegacy.active ->
+                        PlannedCollectionTarget(stableLegacyId, create = false, action = CollectionPlanAction.REUSE_ACTIVE)
+                    existingLegacy != null ->
+                        PlannedCollectionTarget(stableLegacyId, create = false, action = CollectionPlanAction.REACTIVATE)
+                    archiveCount == 1 && activeMatches.size == 1 ->
+                        PlannedCollectionTarget(activeMatches.single().id, create = false, action = CollectionPlanAction.REUSE_ACTIVE)
+                    else -> {
+                        var targetId = stableLegacyId
+                        if (targetId in plannedIds) {
+                            targetId = fresh()
+                            while (targetId in plannedIds) targetId = fresh()
+                        }
+                        plannedIds.add(targetId)
+                        PlannedCollectionTarget(targetId, create = true, action = CollectionPlanAction.CREATE)
+                    }
                 }
             }
         }

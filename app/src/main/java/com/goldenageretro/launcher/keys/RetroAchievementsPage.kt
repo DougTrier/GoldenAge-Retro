@@ -96,7 +96,9 @@ private class RaPageState(private val login: UserKeyLogin, private val context: 
             } else withContext(Dispatchers.IO) { RetroAchievementsClient.summary(https, name, typed) }
             if (request != revision) return@launch
             if (typed.isNotEmpty() && result is RaResult.Ok) {
-                if (login.save(expected, name, typed) !is CredentialResult.Success) {
+                val saved = login.save(expected, name, typed)
+                if (request != revision) return@launch
+                if (saved !is CredentialResult.Success) {
                     status = RaStatus.StoreUnavailable; return@launch
                 }
                 entryDraft.acceptedEntry(entryTicket)

@@ -72,14 +72,41 @@ const val MAX_RECORD_MS = 30_000
 object VoiceLeftovers {
     const val RECORDING = "voice-recording.ogg"
     const val PLAYING = "voice-play.ogg"
+    const val RECORDING_PREFIX = "voice-recording-"
+    const val PLAYING_PREFIX = "voice-play-"
+    private const val OGG_SUFFIX = ".ogg"
+
+    /** Allocates a unique per-run cache file so overlapping voice players/recorders never collide (INV-5D-10). */
+    fun createRunFile(cache: File, prefix: String): File {
+        cache.mkdirs()
+        return try {
+            File.createTempFile(prefix, OGG_SUFFIX, cache)
+        } catch (_: Exception) {
+            File(cache, "$prefix${java.util.UUID.randomUUID()}$OGG_SUFFIX")
+        }
+    }
 
     /**
-     * Removes what an ended process left in [cache]. Call once per process before any recorder or player of that process
-     * exists (the app's start does). Never throws; true when neither file is left.
+     * Removes what an ended process left in [cache] (both legacy fixed names and per-run temp files). Call once per
+     * process before any recorder or player of that process exists. Never throws; true when no leftovers remain.
      */
-    fun discard(cache: File): Boolean = listOf(RECORDING, PLAYING).fold(true) { clean, name ->
-        val gone = try { File(cache, name).let { !it.exists() || it.delete() } } catch (_: RuntimeException) { false }
-        clean && gone
+    fun discard(cache: File): Boolean {
+        var clean = listOf(RECORDING, PLAYING).fold(true) { ok, name ->
+            val gone = try { File(cache, name).let { !it.exists() || it.delete() } } catch (_: RuntimeException) { false }
+            ok && gone
+        }
+        val extra = try {
+            cache.listFiles { _, name ->
+                name.endsWith(OGG_SUFFIX) && (name.startsWith(RECORDING_PREFIX) || name.startsWith(PLAYING_PREFIX))
+            }.orEmpty()
+        } catch (_: RuntimeException) {
+            return false
+        }
+        for (f in extra) {
+            val gone = try { !f.exists() || f.delete() } catch (_: RuntimeException) { false }
+            clean = clean && gone
+        }
+        return clean
     }
 }
 
@@ -116,7 +143,7 @@ class VoiceRecorder(private val cache: File, private val maxMs: Int = MAX_RECORD
 
     /** Blocking: call off the main thread. */
     fun record(source: PcmSource): Result {
-        val file = File(cache, VoiceLeftovers.RECORDING).apply { delete() }
+        val file = VoiceLeftovers.createRunFile(cache, VoiceLeftovers.RECORDING_PREFIX)
         try {
             val wroteAudio = source.use { if (!cancelled.get()) encode(it, file) else false }
             if (cancelled.get()) return Result.Cancelled
@@ -244,7 +271,8 @@ internal class VoiceMuxerGuard(private val file: File) {
 
 /**
  * Plays voice audio, only after Goldenage's own check accepts it at that moment (INV-294): a refused file never reaches
- * the platform player. The audio is written to the private cache for the player and deleted when it finishes or stops.
+ * the platform player. Each playback run uses an exclusive process-wide active-player coordinator and a unique per-run
+ * cache staging file so independent [VoicePlayer] instances never overwrite or delete each other's audio (INV-5D-10).
  */
 class VoicePlayer(private val cache: File) {
     private val lock = Any()
@@ -262,10 +290,11 @@ class VoicePlayer(private val cache: File) {
             stop()
             return false
         }
+        claimExclusive(this)
         return synchronized(lock) {
             stopLocked()
             val runId = ++generation
-            val f = File(cache, VoiceLeftovers.PLAYING)
+            val f = VoiceLeftovers.createRunFile(cache, VoiceLeftovers.PLAYING_PREFIX)
             file = f
             var created: MediaPlayer? = null
             try {
@@ -286,6 +315,7 @@ class VoicePlayer(private val cache: File) {
             } catch (_: Exception) {
                 created?.let { runCatching { it.stop() }; runCatching { it.release() } }
                 stopLocked()
+                releaseExclusive(this)
                 false
             }
         }
@@ -295,13 +325,18 @@ class VoicePlayer(private val cache: File) {
         get() = synchronized(lock) { runCatching { player?.isPlaying == true }.getOrDefault(false) }
 
     fun stop() {
+        releaseExclusive(this)
         synchronized(lock) { stopLocked() }
     }
 
-    private fun stopIfCurrent(runId: Long): Boolean = synchronized(lock) {
-        if (generation != runId) return@synchronized false
-        stopLocked()
-        true
+    private fun stopIfCurrent(runId: Long): Boolean {
+        val stopped = synchronized(lock) {
+            if (generation != runId) return@synchronized false
+            stopLocked()
+            true
+        }
+        if (stopped) releaseExclusive(this)
+        return stopped
     }
 
     private fun stopLocked() {
@@ -310,5 +345,27 @@ class VoicePlayer(private val cache: File) {
         player = null
         file?.delete()
         file = null
+    }
+
+    companion object {
+        private val activeLock = Any()
+        private var activePlayer: VoicePlayer? = null
+
+        private fun claimExclusive(next: VoicePlayer) {
+            val previous = synchronized(activeLock) {
+                val prev = activePlayer
+                activePlayer = next
+                prev
+            }
+            if (previous != null && previous !== next) {
+                previous.stop()
+            }
+        }
+
+        private fun releaseExclusive(owner: VoicePlayer) {
+            synchronized(activeLock) {
+                if (activePlayer === owner) activePlayer = null
+            }
+        }
     }
 }

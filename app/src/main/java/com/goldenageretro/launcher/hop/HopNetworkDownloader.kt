@@ -532,10 +532,66 @@ internal object HopVerifiedCopyEngine {
  *   network source selection while still flagging `Available Offline`!
  */
 internal object HopUnifiedLibraryMerger {
-    fun canonicalDownloadKey(profileId: String, canonicalSourcePath: String, fallbackUri: String): String {
+    /**
+     * Canonical offline-copy identity scoped to physical share + relative path inside profile scope (INV-5D-05).
+     * Never aliases two shares on the same whole-server profile, while keeping overlapping roots on the same
+     * physical share+path mapped to one canonical key.
+     */
+    @JvmOverloads
+    fun canonicalDownloadKey(
+        profileId: String,
+        canonicalSourcePath: String,
+        fallbackUri: String,
+        canonicalFileKey: String = "",
+    ): String {
+        val normFileKey = canonicalFileKey.replace('\\', '/').trim('/').lowercase(Locale.ROOT)
+        if (profileId.isNotEmpty() && normFileKey.isNotEmpty()) {
+            return "$profileId|$normFileKey"
+        }
         val normPath = canonicalSourcePath.replace('\\', '/').trim('/').lowercase(Locale.ROOT)
-        return if (profileId.isNotEmpty() && normPath.isNotEmpty()) "$profileId|$normPath" else fallbackUri.lowercase(Locale.ROOT)
+        val uriScope = extractUriShareScope(fallbackUri, normPath)
+        return when {
+            profileId.isNotEmpty() && uriScope.isNotEmpty() && normPath.isNotEmpty() ->
+                "$profileId|$uriScope|$normPath"
+            profileId.isNotEmpty() && normPath.isNotEmpty() ->
+                "$profileId|$normPath"
+            else -> fallbackUri.lowercase(Locale.ROOT)
+        }
     }
+
+    /** Extracts a stable authority/share scope prefix from [rawUri] preceding [normPath], if present. */
+    private fun extractUriShareScope(rawUri: String, normPath: String): String {
+        val trimmed = rawUri.trim()
+        if (trimmed.isEmpty()) return ""
+        val decoded = runCatching { java.net.URLDecoder.decode(trimmed, "UTF-8") }.getOrDefault(trimmed)
+        val schemeIdx = decoded.indexOf("://")
+        if (schemeIdx < 0) return ""
+        val afterScheme = decoded.substring(schemeIdx + 3)
+        val slashIdx = afterScheme.indexOf('/')
+        val authority = (if (slashIdx >= 0) afterScheme.substring(0, slashIdx) else afterScheme).lowercase(Locale.ROOT)
+        val rawPath = (if (slashIdx >= 0) afterScheme.substring(slashIdx + 1) else "")
+            .replace('\\', '/')
+            .trim('/')
+            .lowercase(Locale.ROOT)
+        val prefix = if (normPath.isNotEmpty() && rawPath.endsWith(normPath)) {
+            rawPath.removeSuffix(normPath).trim('/')
+        } else {
+            rawPath.substringBeforeLast('/', "")
+        }
+        return when {
+            authority.isNotEmpty() && prefix.isNotEmpty() -> "$authority/$prefix"
+            prefix.isNotEmpty() -> prefix
+            authority.isNotEmpty() -> authority
+            else -> ""
+        }
+    }
+
+    fun canonicalDownloadKey(track: HopTrack): String = canonicalDownloadKey(
+        profileId = track.profileId,
+        canonicalSourcePath = track.canonicalSourcePath,
+        fallbackUri = track.uri.toString(),
+        canonicalFileKey = track.canonicalFileKey,
+    )
 
     fun matchFingerprint(artist: String, album: String, fileName: String): String {
         val a = HopMediaMetadata.normalizeForMatch(artist)
@@ -610,7 +666,7 @@ internal object HopUnifiedLibraryMerger {
         localItems = localTracks,
         networkItems = networkTracks,
         localUriOf = { it.uri.toString() },
-        networkKeyOf = { canonicalDownloadKey(it.profileId, it.canonicalSourcePath, it.uri.toString()) },
+        networkKeyOf = { canonicalDownloadKey(it) },
         copyRecords = copyRecords,
         preferLocalInUnified = preferLocalInUnified,
         expectedTreeUri = expectedTreeUri,
@@ -1400,12 +1456,12 @@ internal class HopNetworkDownloader private constructor(context: Context) {
         val localUri = runCatching { rec.localUri.toUri() }.getOrNull() ?: return false
         val stamp = queryDocumentStamp(localUri) ?: return false
         if (stamp.sizeBytes != rec.byteSize) {
-            val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(net.profileId, net.canonicalSourcePath, net.uri.toString())
+            val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(net)
             registry.removeLink(netKey)
             return false
         }
         if (rec.localLastModifiedMs > 0L && stamp.lastModifiedMs > 0L && stamp.lastModifiedMs != rec.localLastModifiedMs) {
-            val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(net.profileId, net.canonicalSourcePath, net.uri.toString())
+            val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(net)
             registry.removeLink(netKey)
             return false
         }
@@ -1415,7 +1471,7 @@ internal class HopNetworkDownloader private constructor(context: Context) {
                 synchronized(verifiedDigestCache) { verifiedDigestCache.put(cacheKey, sha) }
             }
         if (verifiedSha == null || !verifiedSha.equals(rec.sha256, ignoreCase = true)) {
-            val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(net.profileId, net.canonicalSourcePath, net.uri.toString())
+            val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(net)
             registry.removeLink(netKey)
             return false
         }
@@ -1594,7 +1650,7 @@ internal class HopNetworkDownloader private constructor(context: Context) {
                     )
                     return@withContext
                 }
-                val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(track.profileId, track.canonicalSourcePath, track.uri.toString())
+                val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(track)
                 val remoteStamp = queryRemoteFileStamp(track.uri, track.sourceLastModifiedMs)
                 val expectedSize = remoteStamp.sizeBytes
                 if (expectedSize <= 0L) {
@@ -1835,7 +1891,7 @@ internal class HopNetworkDownloader private constructor(context: Context) {
         remoteMtimeMs: Long,
         localMtimeMs: Long,
     ): RecordedLinkResult {
-        val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(track.profileId, track.canonicalSourcePath, track.uri.toString())
+        val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(track)
         val persisted = registry.recordLink(
             networkKey = netKey,
             localUri = localDocUri.toString(),

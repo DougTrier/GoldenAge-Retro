@@ -421,10 +421,11 @@ class BbsDialer(
 
     fun refreshFiles(area: String) = listFiles(area)
 
-    /** Asks for a file once connected; it arrives into the download folder, checked, never overwriting (INV-143). */
+    /** Asks for a file once connected; it arrives into the download folder, checked, never overwriting (INV-143, INV-5D-09). */
     fun download(file: String) { actions += { if (view.status == Status.CONNECTED) {
         synchronizeFileMode()
-        if (slowFileMode) guest.queueRelayDownload(file) else sendMain(ReliableLink.CHAT, guest.download(file))
+        if (slowFileMode) guest.queueRelayDownload(file)
+        else if (guest.downloading == null) sendMain(ReliableLink.CHAT, guest.download(file))
     } } }
 
     /** Sends a chat line once connected; ignored otherwise. */

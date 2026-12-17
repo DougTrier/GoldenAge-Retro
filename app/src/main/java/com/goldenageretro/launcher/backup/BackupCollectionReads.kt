@@ -29,5 +29,12 @@ internal class BackupCollectionReads(
             return BackupCollectionReads({ cursor -> store.list(after = cursor) },
                 { collection, cursor -> store.members(collection, cursor) })
         }
+
+        /** Includes soft-deleted collections so restore can reactivate matching UUIDs without conflict (INV-FA-05). */
+        suspend fun openIncludingInactive(context: Context): BackupCollectionReads {
+            val store = LibraryCollections.open(context)
+            return BackupCollectionReads({ cursor -> store.list(includeInactive = true, after = cursor) },
+                { collection, cursor -> store.members(collection, cursor) })
+        }
     }
 }

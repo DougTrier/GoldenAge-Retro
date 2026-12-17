@@ -298,7 +298,7 @@ internal object FreeBoxArt {
             when {
                 result is HttpsResult.Answered && result.status == 200 -> {
                     val bytes = body.toByteArray()
-                    if (bytes.size >= PNG.size && bytes.copyOfRange(0, PNG.size).contentEquals(PNG)) {
+                    if (com.goldenageretro.launcher.scrape.MediaByteAdmission.isValid(kind, bytes)) {
                         if (isKnownWrongBoxArt(system, folder, name) {
                             MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
                         }) continue

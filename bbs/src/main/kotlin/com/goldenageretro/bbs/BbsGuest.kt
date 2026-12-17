@@ -264,11 +264,25 @@ class BbsGuest(
                 if (u?.id != null && u.id == SessionProtocol.transferId(f["upload"])) { uploadFailed++; upload = null }
             }
             SessionProtocol.REFUSED -> {
-                (f["reason"] as? String)?.let { refusals += CallFrame.cleanName(it) }
-                // A refusal ends only the transfer it names: "busy" for a second request must not cancel the first
-                // (found by the tests).
-                if (f.containsKey("area")) { if (upload?.id == null && upload?.area == f["area"]) upload = null }
-                else if (download != null && download?.file == f["file"]) { download?.incoming?.abandon(); download = null }
+                val reason = (f["reason"] as? String)?.let(CallFrame::cleanName)
+                reason?.let { refusals += it }
+                // A refusal ends only the transfer it names: a pre-start "busy"/"needs-direct"/"bad-offset" refusal
+                // for a duplicate request must never cancel an accepted active download (INV-5D-09).
+                if (f.containsKey("area")) {
+                    if (upload?.id == null && upload?.area == f["area"]) upload = null
+                } else {
+                    val active = download
+                    val refusedTransfer = SessionProtocol.transferId(f["transfer"])
+                    val cancelsActive = if (active == null) false else when {
+                        reason in PRE_START_REFUSALS -> false
+                        refusedTransfer != null -> active.transfer == refusedTransfer
+                        else -> active.file == f["file"]
+                    }
+                    if (cancelsActive) {
+                        download?.incoming?.abandon()
+                        download = null
+                    }
+                }
             }
         }
     }
@@ -366,10 +380,13 @@ class BbsGuest(
     fun listFiles(area: String) = SessionProtocol.encode(SessionProtocol.FILES_GET, mapOf("area" to area))
     fun download(file: String, offset: Long = 0) = SessionProtocol.encode(SessionProtocol.DOWNLOAD, mapOf("file" to file, "offset" to offset))
 
-    /** Asks to upload [source] as [name] into [area]; freezes [source]'s admitted size before streaming (INV-FA-19). */
+    /** Asks to upload [source] as [name] into [area]; freezes [source]'s admitted size before streaming (INV-FA-19, INV-5D-09). */
     fun upload(area: String, name: String, source: FileAreas.Source, sha256: ByteArray): ByteArray {
         val frozenSize = try { source.size } catch (_: Exception) { -1L }
-        upload = Upload(area, source, frozenSize)
+        // Never overwrite an already-accepted active upload on a duplicate request (INV-5D-09).
+        if (upload?.id == null) {
+            upload = Upload(area, source, frozenSize)
+        }
         return SessionProtocol.encode(SessionProtocol.UPLOAD, mapOf("area" to area, "name" to name, "size" to frozenSize,
             "sha256" to SessionProtocol.hex(sha256)))
     }
@@ -462,6 +479,7 @@ class BbsGuest(
         const val MAX_NOTES = 100
         private const val MAX_EARLY_CHUNKS = 8
         private const val MAX_EARLY_BYTES = MAX_EARLY_CHUNKS * SessionProtocol.Bulk.CHUNK
+        private val PRE_START_REFUSALS = setOf("busy", "needs-direct", "bad-offset")
         /** The reasons a BBS gives in BYE ([BbsHost]); anything else is taken as [CLOSED]. Each has its own words on screen. */
         const val KICKED = "kicked"
         const val TIME_UP = "time-up"

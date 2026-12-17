@@ -688,6 +688,7 @@ internal class HopNetworkIndexDb(context: Context) :
             sourceName = c.getString(c.getColumnIndexOrThrow("source_name")),
             sourceAvailable = available,
             canonicalSourcePath = c.getString(c.getColumnIndexOrThrow("rel_path")),
+            canonicalFileKey = c.getString(c.getColumnIndexOrThrow("canonical_key")),
             genre = c.getString(c.getColumnIndexOrThrow("genre")),
             sourceSizeBytes = c.getLong(c.getColumnIndexOrThrow("file_size")).takeIf { it > 0L } ?: -1L,
             sourceLastModifiedMs = c.getLong(c.getColumnIndexOrThrow("mtime_ms")).coerceAtLeast(0L),

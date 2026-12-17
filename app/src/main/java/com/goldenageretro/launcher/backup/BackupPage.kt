@@ -38,9 +38,39 @@ import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
+
+/**
+ * Serializes backup restore execution and binds each confirmed restore to an immutable snapshot of [selected] sections
+ * captured before coroutine dispatch so toggles during suspension cannot alter scope (INV-5D-02).
+ */
+internal class BackupRestoreCoordinator {
+    private val lock = Mutex()
+
+    data class Outcome(
+        val results: List<SectionResult>?,
+        val failure: Backups.Failure?,
+    )
+
+    suspend fun runRestore(
+        selectedSnapshot: Set<BackupSection>,
+        execute: suspend (Set<BackupSection>, (Backups.Failure) -> Unit) -> List<SectionResult>?,
+    ): Outcome {
+        val frozen = selectedSnapshot.toSet()
+        if (frozen.isEmpty()) return Outcome(null, Backups.Failure.BUSY)
+        if (!lock.tryLock()) return Outcome(null, Backups.Failure.BUSY)
+        return try {
+            var failure: Backups.Failure? = null
+            val results = execute(frozen) { failure = it }
+            Outcome(results, failure)
+        } finally {
+            lock.unlock()
+        }
+    }
+}
 
 /**
  * Settings, Backup (IMP-11.01 to IMP-11.04): Back up now writes a new backup file; Restore reads one, checks it whole
@@ -51,6 +81,7 @@ import java.util.Date
 internal fun BackupPage(theme: Theme) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
+    val coordinator = remember { BackupRestoreCoordinator() }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var staged by remember { mutableStateOf<StagedBackup?>(null) }
@@ -58,14 +89,17 @@ internal fun BackupPage(theme: Theme) {
     var results by remember { mutableStateOf<List<SectionResult>?>(null) }
     val resources = androidx.compose.ui.platform.LocalResources.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
+        if (uri == null || busy) return@rememberLauncherForActivityResult
         busy = true; results = null; staged = null; status = null
         scope.launch {
-            val (read, refusal) = withContext(Dispatchers.IO) { Backups.stage(context, uri) }
-            busy = false
-            staged = read
-            chosen = read?.sections?.keys?.filter { it != BackupSection.FOLDERS }?.toSet().orEmpty()
-            status = refusal?.let { resources.getString(refusalText(it)) }
+            try {
+                val (read, refusal) = withContext(Dispatchers.IO) { Backups.stage(context, uri) }
+                staged = read
+                chosen = read?.sections?.keys?.filter { it != BackupSection.FOLDERS }?.toSet().orEmpty()
+                status = refusal?.let { resources.getString(refusalText(it)) }
+            } finally {
+                busy = false
+            }
         }
     }
     Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -77,13 +111,16 @@ internal fun BackupPage(theme: Theme) {
                     if (busy) return@Action
                     busy = true; status = null
                     scope.launch {
-                        var why: Backups.Failure? = null
-                        val counts = withContext(Dispatchers.IO) { Backups.export(context) { why = it } }
-                        busy = false
-                        status = when {
-                            counts != null -> resources.getString(R.string.backup_written, counts.values.sum())
-                            why == Backups.Failure.TOO_LARGE -> resources.getString(R.string.backup_too_large_to_write)
-                            else -> resources.getString(R.string.backup_not_written)
+                        try {
+                            var why: Backups.Failure? = null
+                            val counts = withContext(Dispatchers.IO) { Backups.export(context) { why = it } }
+                            status = when {
+                                counts != null -> resources.getString(R.string.backup_written, counts.values.sum())
+                                why == Backups.Failure.TOO_LARGE -> resources.getString(R.string.backup_too_large_to_write)
+                                else -> resources.getString(R.string.backup_not_written)
+                            }
+                        } finally {
+                            busy = false
                         }
                     }
                 }
@@ -107,22 +144,35 @@ internal fun BackupPage(theme: Theme) {
                         val on = section in chosen
                         val state = stringResource(if (on) R.string.panels_on else R.string.panels_off)
                         Action("${stringResource(sectionName(section))} ($count): $state", theme, Modifier.fillMaxWidth()) {
+                            if (busy) return@Action
                             chosen = if (on) chosen - section else chosen + section
                         }
                     }
                 }
                 Action(stringResource(R.string.backup_restore_chosen), theme, Modifier.fillMaxWidth(), primary = true) {
-                    if (busy || chosen.isEmpty()) return@Action
+                    val selectedSnapshot = chosen.toSet()
+                    if (busy || selectedSnapshot.isEmpty()) return@Action
                     busy = true
                     scope.launch {
-                        var why: Backups.Failure? = null
-                        val done = withContext(NonCancellable + Dispatchers.IO) {
-                            Backups.restore(context, backup, chosen) { why = it }
+                        try {
+                            val outcome = coordinator.runRestore(selectedSnapshot) { frozen, onFailure ->
+                                withContext(NonCancellable + Dispatchers.IO) {
+                                    Backups.restore(context, backup, frozen, onFailure)
+                                }
+                            }
+                            if (outcome.results == null) {
+                                status = when (outcome.failure) {
+                                    Backups.Failure.TOO_LARGE -> resources.getString(R.string.backup_no_recovery_too_large)
+                                    Backups.Failure.BUSY -> resources.getString(R.string.backup_working)
+                                    null -> resources.getString(R.string.backup_no_recovery)
+                                }
+                            } else {
+                                results = outcome.results
+                                staged = null
+                            }
+                        } finally {
+                            busy = false
                         }
-                        busy = false
-                        if (done == null) status = resources.getString(if (why == Backups.Failure.TOO_LARGE)
-                            R.string.backup_no_recovery_too_large else R.string.backup_no_recovery)
-                        else { results = done; staged = null }
                     }
                 }
             }

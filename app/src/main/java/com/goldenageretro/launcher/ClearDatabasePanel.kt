@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.goldenageretro.persistence.LibraryClear
 import com.goldenageretro.persistence.LibraryClearResult
+import com.goldenageretro.persistence.LibraryUndoResult
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -61,12 +62,15 @@ internal interface ClearChoices {
     suspend fun clear(forgetChoices: Boolean): LibraryClearResult
     suspend fun undoAvailable(): Boolean
     suspend fun undo(): Boolean
+    suspend fun undoDetailed(): LibraryUndoResult =
+        if (undo()) LibraryUndoResult.Restored else LibraryUndoResult.NothingToUndo
 }
 
 internal fun LibraryClear.choices(): ClearChoices = object : ClearChoices {
     override suspend fun clear(forgetChoices: Boolean) = this@choices.clear(forgetChoices)
     override suspend fun undoAvailable() = this@choices.undoAvailable()
     override suspend fun undo() = this@choices.undo()
+    override suspend fun undoDetailed() = this@choices.undoDetailed()
 }
 
 /**
@@ -89,10 +93,16 @@ internal class ClearActionCoordinator(
         }
     }
 
-    suspend fun runUndo(): Boolean? {
+    suspend fun runUndo(): Boolean? = when (runUndoDetailed()) {
+        LibraryUndoResult.Restored, is LibraryUndoResult.PartialRestored -> true
+        LibraryUndoResult.NothingToUndo, LibraryUndoResult.Failed -> false
+        null -> null
+    }
+
+    suspend fun runUndoDetailed(): LibraryUndoResult? {
         if (!gate.tryLock()) return null
         return try {
-            clear.undo()
+            clear.undoDetailed()
         } finally {
             gate.unlock()
         }
@@ -108,6 +118,7 @@ internal class ClearActionCoordinator(
 internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: suspend () -> Unit) {
     var forget by remember { mutableStateOf(false) }
     var outcome by remember { mutableStateOf<LibraryClearResult?>(null) }
+    var undoOutcome by remember { mutableStateOf<LibraryUndoResult?>(null) }
     var undoable by remember { mutableStateOf(false) }
     var revision by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -119,6 +130,7 @@ internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: sus
     fun submitClear(snapshotForget: Boolean) {
         if (busy) return
         busy = true
+        undoOutcome = null
         awaitingAccessibleConfirm = false
         scope.launch {
             try {
@@ -160,7 +172,13 @@ internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: sus
                 awaitingAccessibleConfirm = false
                 scope.launch {
                     try {
-                        if (coordinator.runUndo() == true) outcome = null
+                        val undone = coordinator.runUndoDetailed()
+                        if (undone != null) {
+                            undoOutcome = undone
+                            if (undone == LibraryUndoResult.Restored || undone is LibraryUndoResult.PartialRestored) {
+                                outcome = null
+                            }
+                        }
                         revision++
                     } finally {
                         busy = false
@@ -180,7 +198,12 @@ internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: sus
             LibraryClearResult.Partial -> Copy(stringResource(R.string.clear_partial), theme, color = ColorRole.ACCENT)
             LibraryClearResult.ScanActive -> Copy(stringResource(R.string.clear_scan_active), theme, color = ColorRole.ACCENT)
             LibraryClearResult.Failed -> Copy(stringResource(R.string.clear_failed), theme, color = ColorRole.ACCENT)
-            null -> Unit
+            null -> when (undoOutcome) {
+                LibraryUndoResult.Restored -> Copy(stringResource(R.string.clear_undone), theme, color = ColorRole.ACCENT)
+                is LibraryUndoResult.PartialRestored -> Copy(stringResource(R.string.clear_undone_partial), theme, color = ColorRole.ACCENT)
+                LibraryUndoResult.Failed, LibraryUndoResult.NothingToUndo -> Copy(stringResource(R.string.clear_undo_failed), theme, color = ColorRole.ACCENT)
+                null -> Unit
+            }
         }
     }
 }

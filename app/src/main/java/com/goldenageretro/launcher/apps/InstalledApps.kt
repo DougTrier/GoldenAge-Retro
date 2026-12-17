@@ -27,8 +27,13 @@ import java.text.Collator
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 
-/** One app the Apps page offers: its name, the activity Android opens for it, and the user profile it belongs to. */
-internal data class AppEntry(val label: String, val component: ComponentName, val user: UserHandle)
+/** One app the Apps page offers: its name, activity, user profile, and stable profile serial (INV-5D-12). */
+internal data class AppEntry(
+    val label: String,
+    val component: ComponentName,
+    val user: UserHandle,
+    val userSerial: Long = user.hashCode().toLong(),
+)
 
 /**
  * [block]'s value, or null when Android refuses with an ordinary platform exception (a locked profile, an app mid-
@@ -118,7 +123,12 @@ internal class InstalledApps(context: Context, private val calls: AppsNativeCall
         AppsRead.Unavailable -> emptyList()
     }
 
-    private fun entry(info: LauncherActivityInfo) = AppEntry(info.label.toString(), info.componentName, info.user)
+    private fun entry(info: LauncherActivityInfo): AppEntry {
+        val serial = refusedAsNull { users?.getSerialNumberForUser(info.user) }
+            ?.takeIf { it >= 0L }
+            ?: info.user.hashCode().toLong()
+        return AppEntry(info.label.toString(), info.componentName, info.user, serial)
+    }
 
     /**
      * The app's icon at [sizePx]: the chosen icon pack's when it draws this app (badged for its profile, INV-87), else

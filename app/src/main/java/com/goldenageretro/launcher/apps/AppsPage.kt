@@ -243,7 +243,8 @@ internal fun AppsPage(theme: Theme, installed: InstalledApps) {
     fun actionsFor(entry: AppEntry) {
         val key = tileKey(entry)
         if (takeInput(AppsModal.Actions(AppActionsModal(entry, input.occurrence)), FocusReturn.Tile(key))) {
-            vm.setFocusTileKey(key); input.remember(AppsReopen.Actions(entry.component.flattenToString()))
+            vm.setFocusTileKey(key)
+            input.remember(AppsReopen.Actions(entry.component.flattenToString(), entry.userSerial))
         }
     }
     fun openActions(entry: AppEntry, rendered: Any, renderedEpoch: Int) {
@@ -365,7 +366,7 @@ private fun AppsPageEffects(
         when (wanted) {
             AppsReopen.Sources -> openSources()
             AppsReopen.Home -> openHomeChooser()
-            is AppsReopen.Actions -> apps?.firstOrNull { it.component.flattenToString() == wanted.component }
+            is AppsReopen.Actions -> apps?.let { AppsReopen.resolveTarget(it, wanted) }
                 ?.let(actionsFor) ?: run { if (apps != null) input.forgetReopen() }
         }
     }

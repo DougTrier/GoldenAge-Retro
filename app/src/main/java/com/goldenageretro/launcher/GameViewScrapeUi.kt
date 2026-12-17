@@ -188,16 +188,22 @@ internal fun scrapeResultLine(outcome: ScrapeOutcome): String = when {
     }
 }
 
+/** Pure JVM-testable selector distinguishing provider absence from user media opt-out (INV-FA-17). */
+internal fun savedScrapeNoFilesStringRes(outcome: ScrapeOutcome.Saved): Int = when {
+    outcome.failures > 0 -> if (outcome.files > 0 || outcome.details) R.string.scrape_save_partial else R.string.scrape_save_failed
+    outcome.details && !outcome.mediaOffered -> R.string.scrape_saved_details
+    outcome.details -> R.string.scrape_saved_details_only
+    else -> R.string.scrape_saved_nothing
+}
+
 /** Media/details feedback uses acknowledged publication; local write refusal has its own truthful message. */
 @Composable
 internal fun savedScrapeLine(outcome: ScrapeOutcome.Saved): String = when {
-    outcome.failures > 0 -> stringResource(if (outcome.files > 0 || outcome.details)
-        R.string.scrape_save_partial else R.string.scrape_save_failed)
+    outcome.failures > 0 -> stringResource(savedScrapeNoFilesStringRes(outcome))
     outcome.files > 0 -> pluralStringResource(if (outcome.details) R.plurals.scrape_saved else R.plurals
         .scrape_saved_files,
         outcome.files, outcome.files)
-    outcome.details -> stringResource(R.string.scrape_saved_details)
-    else -> stringResource(R.string.scrape_saved_nothing)
+    else -> stringResource(savedScrapeNoFilesStringRes(outcome))
 }
 
 /**

@@ -88,16 +88,25 @@ internal object AppLibrary {
         return if (isGame) AppLibraryState.GameTagged else AppLibraryState.NotInLibrary
     }
 
-    /** Android's uninstall confirmation for the app; false when Android offers none. The person confirms it there. */
-    fun uninstall(context: Context, entry: AppEntry): Boolean = uninstallPackage(context, entry.component.packageName)
+    /** True only when [entry] belongs to the current Android user profile and can safely target profile-scoped intents (INV-5D-12). */
+    fun canManageInCurrentProfile(entryUser: android.os.UserHandle, currentUser: android.os.UserHandle): Boolean =
+        entryUser == currentUser
+
+    /** Android's uninstall confirmation for the app (current profile only; never targets another profile's package, INV-5D-12). */
+    fun uninstall(context: Context, entry: AppEntry): Boolean {
+        if (!canManageInCurrentProfile(entry.user, Process.myUserHandle())) return false
+        return uninstallPackage(context, entry.component.packageName)
+    }
 
     /** Android's uninstall confirmation for [packageName]; false when Android offers none. */
     fun uninstallPackage(context: Context, packageName: String): Boolean = ask(context,
         Intent(Intent.ACTION_DELETE, "package:$packageName".toUri()))
 
-    /** The app's page in the installed store, where an update is offered; false when no store handles it. */
-    fun storePage(context: Context, entry: AppEntry): Boolean = ask(context,
-        Intent(Intent.ACTION_VIEW, "market://details?id=${entry.component.packageName}".toUri()))
+    /** The app's page in the installed store (current profile only; never targets another profile's package, INV-5D-12). */
+    fun storePage(context: Context, entry: AppEntry): Boolean {
+        if (!canManageInCurrentProfile(entry.user, Process.myUserHandle())) return false
+        return ask(context, Intent(Intent.ACTION_VIEW, "market://details?id=${entry.component.packageName}".toUri()))
+    }
 
     private fun ask(context: Context, intent: Intent): Boolean {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -115,12 +124,13 @@ internal fun AppLibraryActions(theme: Theme, entry: AppEntry) {
     var state by remember(entry) { mutableStateOf<AppLibraryState?>(null) }
     var status by remember(entry) { mutableStateOf<Int?>(null) }
     var saving by remember(entry) { mutableStateOf(false) }
+    val inCurrentProfile = AppLibrary.canManageInCurrentProfile(entry.user, Process.myUserHandle())
     LaunchedEffect(entry) {
-        if (entry.user == Process.myUserHandle()) state = withContext(Dispatchers.IO) {
+        if (inCurrentProfile) state = withContext(Dispatchers.IO) {
             AppLibrary.state(context, entry).forActions(pkg in AndroidGameList.excludedPackages(context))
         }
     }
-    if (state == AppLibraryState.NotInLibrary || state == AppLibraryState.AddedByHand) {
+    if (inCurrentProfile && (state == AppLibraryState.NotInLibrary || state == AppLibraryState.AddedByHand)) {
         val add = state == AppLibraryState.NotInLibrary
         val label = if (add) R.string.apps_add_to_library else R.string.apps_remove_from_library
         Action(stringResource(label), theme, compact = true) {
@@ -128,20 +138,25 @@ internal fun AppLibraryActions(theme: Theme, entry: AppEntry) {
             saving = true
             status = R.string.native_ports_saving
             scope.launch {
-                val choice = if (add) LibraryAppChoice.ADD else LibraryAppChoice.REMOVE
-                status = if (choice.save(context, pkg)) {
-                    state = if (add) AppLibraryState.AddedByHand else AppLibraryState.NotInLibrary
-                    if (add) R.string.apps_added_to_library else R.string.apps_removed_from_library
-                } else R.string.apps_library_not_saved
-                saving = false
+                try {
+                    val choice = if (add) LibraryAppChoice.ADD else LibraryAppChoice.REMOVE
+                    status = if (choice.save(context, pkg)) {
+                        state = if (add) AppLibraryState.AddedByHand else AppLibraryState.NotInLibrary
+                        if (add) R.string.apps_added_to_library else R.string.apps_removed_from_library
+                    } else R.string.apps_library_not_saved
+                } finally {
+                    saving = false
+                }
             }
         }
     }
-    Action(stringResource(R.string.apps_uninstall), theme, compact = true) {
-        status = if (AppLibrary.uninstall(context, entry)) null else R.string.apps_manage_unsupported
-    }
-    Action(stringResource(R.string.apps_store_page), theme, compact = true) {
-        status = if (AppLibrary.storePage(context, entry)) null else R.string.apps_manage_unsupported
+    if (inCurrentProfile) {
+        Action(stringResource(R.string.apps_uninstall), theme, compact = true) {
+            status = if (AppLibrary.uninstall(context, entry)) null else R.string.apps_manage_unsupported
+        }
+        Action(stringResource(R.string.apps_store_page), theme, compact = true) {
+            status = if (AppLibrary.storePage(context, entry)) null else R.string.apps_manage_unsupported
+        }
     }
     status?.let { Copy(stringResource(it), theme, MetricRole.CAPTION, ColorRole.ACCENT) }
 }

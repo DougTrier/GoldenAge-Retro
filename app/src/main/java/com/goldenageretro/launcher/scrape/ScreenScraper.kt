@@ -225,20 +225,23 @@ internal object ScreenScraperClient {
     }
 
     /**
-     * Requires an affirmative ScreenScraper game ID plus at least one usable metadata, media, or genre field
-     * (INV-FA-16), preventing empty `{"response":{"jeu":{}}}` from authorizing metadata publication.
+     * Requires an affirmative ScreenScraper game ID plus at least one usable metadata, media, or accepted non-empty
+     * genre field (INV-FA-16): rejects `Observation.Absent`, `Observation.Rejected`, and empty `Observation.Complete`
+     * so malformed or ID-only payloads never authorize metadata publication.
      */
     internal fun hasAffirmativeGameEvidence(game: ScrapedGame): Boolean {
         if (game.id.isNullOrBlank()) return false
+        val hasUsableGenres = (game.genres as? com.goldenageretro.persistence.ScreenScraperGenreMap.Observation.Complete)
+            ?.sourceIds?.isNotEmpty() == true
         return game.title != null ||
             game.description != null ||
             game.year != null ||
             game.publisher != null ||
             game.media.isNotEmpty() ||
-            game.genres !is com.goldenageretro.persistence.ScreenScraperGenreMap.Observation.Absent
+            hasUsableGenres
     }
 
-    /** Pure-Kotlin affirmative validation for `jeuInfos` JSON bodies (INV-FA-16). */
+    /** Pure-Kotlin affirmative validation for `jeuInfos` JSON bodies matching [hasAffirmativeGameEvidence] (INV-FA-16). */
     internal fun hasAffirmativeGameJson(body: String): Boolean {
         val root = ScreenScraperJson.parseStrictObject(body) ?: return false
         val response = root["response"] as? Map<*, *> ?: return false
@@ -249,11 +252,24 @@ internal object ScreenScraperClient {
             else -> null
         } ?: return false
         if (id.isEmpty()) return false
-        val hasTitle = (jeu["noms"] as? List<*>)?.any { (it as? Map<*, *>)?.get("text") is String } == true
-        val hasSynopsis = (jeu["synopsis"] as? List<*>)?.any { (it as? Map<*, *>)?.get("text") is String } == true
-        val hasDates = (jeu["dates"] as? List<*>)?.any { (it as? Map<*, *>)?.get("text") is String } == true
-        val hasMedias = (jeu["medias"] as? List<*>)?.any { (it as? Map<*, *>)?.get("url") is String } == true
-        val hasGenres = (jeu["genres"] as? List<*>)?.isNotEmpty() == true
+        val hasTitle = (jeu["noms"] as? List<*>)?.any { ((it as? Map<*, *>)?.get("text") as? String)?.isNotBlank() == true } == true
+        val hasSynopsis = (jeu["synopsis"] as? List<*>)?.any { ((it as? Map<*, *>)?.get("text") as? String)?.isNotBlank() == true } == true
+        val hasDates = (jeu["dates"] as? List<*>)?.any {
+            val txt = (it as? Map<*, *>)?.get("text") as? String
+            txt != null && txt.trim().take(4).toIntOrNull() in 1950..2100
+        } == true
+        val hasMedias = (jeu["medias"] as? List<*>)?.any { ((it as? Map<*, *>)?.get("url") as? String)?.isNotBlank() == true } == true
+        val hasGenres = (jeu["genres"] as? List<*>)?.let { list ->
+            list.isNotEmpty() && list.all { entry ->
+                val raw = (entry as? Map<*, *>)?.get("id")
+                val parsed = when (raw) {
+                    is String -> raw.trim().toIntOrNull()
+                    is Long -> raw.toInt()
+                    else -> null
+                }
+                parsed != null && parsed > 0
+            }
+        } == true
         val hasPublisher = ((jeu["editeur"] as? Map<*, *>)?.get("text") as? String)?.isNotBlank() == true
         return hasTitle || hasSynopsis || hasDates || hasMedias || hasGenres || hasPublisher
     }

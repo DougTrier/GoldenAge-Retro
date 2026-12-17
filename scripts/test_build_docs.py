@@ -125,10 +125,13 @@ class BuildDocsAndMetricsTest(unittest.TestCase):
         self.assertIn("INV-EX-12", records)
         self.assertIn("INV-FA-01", records)
         self.assertIn("INV-FA-23", records)
+        self.assertIn("INV-5D-01", records)
+        self.assertIn("INV-5D-12", records)
         self.assertIn("| `INV-HOP-NET-001` |", rendered)
         self.assertIn("| `INV-GB-01` |", rendered)
         self.assertIn("| `INV-EX-01` |", rendered)
         self.assertIn("| `INV-FA-01` |", rendered)
+        self.assertIn("| `INV-5D-01` |", rendered)
         self.assertEqual([], generate_invariants_index.check_freshness(root))
 
     def test_package_surface_cross_host_mode_validates_contract(self):

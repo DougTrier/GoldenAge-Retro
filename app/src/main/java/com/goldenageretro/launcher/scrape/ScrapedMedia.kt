@@ -88,18 +88,26 @@ internal class ScrapedMedia internal constructor(private val root: File) {
                 if (folder.list().isNullOrEmpty()) folder.delete()
                 return@locked Publication(0, false, 0)
             }
-            val hasDetails = details && (game.id != null || game.title != null || game.description != null ||
+            // INV-FA-16: require at least one usable detail field (id alone must never overwrite saved details.json).
+            val hasDetails = details && (game.title != null || game.description != null ||
                 game.year != null || game.publisher != null)
+            val detailsFile = File(folder, DETAILS)
             val sources = ArtSources.readStrict(folder) ?: run {
                 // No picture is placed over a record that cannot be read; the game's details do not depend on it.
-                val detailsKept = hasDetails && replace(File(folder, DETAILS), detailsBytes(game))
+                val detailsKept = hasDetails && replace(detailsFile, mergedDetailsBytes(detailsFile, game))
                 return@locked Publication(0, detailsKept, files.size + if (hasDetails && !detailsKept) 1 else 0)
             }
             val recorded = HashMap(sources)
             val placed = mutableListOf<ArtSources.Placed>()
             // Free lookups may finish after another action has already filled a kind. Recheck under the same lock as publication.
             val eligible = if (onlyMissing) files.filterKeys { !File(folder, it.name.lowercase()).isFile } else files
-            var kept = eligible.count { (kind, bytes) -> ArtSources.place(folder, sources, kind, source,
+            // INV-5D-11: validate every external media payload before touching disk so error bodies never overwrite good art.
+            val validFiles = linkedMapOf<MediaKind, ByteArray>()
+            var rejectedInvalid = 0
+            for ((kind, bytes) in eligible) {
+                if (MediaByteAdmission.isValid(kind, bytes)) validFiles[kind] = bytes else rejectedInvalid++
+            }
+            var kept = validFiles.count { (kind, bytes) -> ArtSources.place(folder, sources, kind, source,
                 placed) { replace(it, bytes) } }
             // A picture counts as published only once its record is written; one that cannot be recorded is taken back,
             // so the shown picture and its record always agree (INV-859).
@@ -107,8 +115,8 @@ internal class ScrapedMedia internal constructor(private val root: File) {
                 placed.forEach { if (it is ArtSources.Placed.Created) File(folder, it.kind.name.lowercase()).delete() }
                 kept -= placed.size
             }
-            val detailsKept = hasDetails && replace(File(folder, DETAILS), detailsBytes(game))
-            Publication(kept, detailsKept, eligible.size - kept + if (hasDetails && !detailsKept) 1 else 0)
+            val detailsKept = hasDetails && replace(detailsFile, mergedDetailsBytes(detailsFile, game))
+            Publication(kept, detailsKept, rejectedInvalid + (validFiles.size - kept) + if (hasDetails && !detailsKept) 1 else 0)
         }
     }
 
@@ -129,11 +137,23 @@ internal class ScrapedMedia internal constructor(private val root: File) {
         ArtSources.locked(folder) { ArtSources.choose(folder, kind, source) }
     }
 
-    private fun detailsBytes(game: ScrapedGame): ByteArray = JSONObject().apply {
-        game.id?.let { put("screenscraper", it) }
-        game.title?.let { put("title", it) }; game.description?.let { put("description", it) }
-        game.year?.let { put("year", it) }; game.publisher?.let { put("publisher", it) }
-    }.toString().toByteArray(Charsets.UTF_8)
+    /** Merges non-null incoming fields over any existing details.json so partial metadata never wipes saved fields (INV-FA-16). */
+    private fun mergedDetailsBytes(existingFile: File, game: ScrapedGame): ByteArray {
+        val base = runCatching {
+            if (existingFile.isFile) {
+                (com.goldenageretro.launcher.storage.WholeJson.value(existingFile.readText(Charsets.UTF_8)) as? JSONObject)
+                    ?: JSONObject()
+            } else {
+                JSONObject()
+            }
+        }.getOrDefault(JSONObject())
+        game.id?.let { base.put("screenscraper", it) }
+        game.title?.let { base.put("title", it) }
+        game.description?.let { base.put("description", it) }
+        game.year?.let { base.put("year", it) }
+        game.publisher?.let { base.put("publisher", it) }
+        return base.toString().toByteArray(Charsets.UTF_8)
+    }
 
     /**
      * Gives [to] the art and details [from] has, only when [to] has none of its own (baseline 622: a copy shown once
@@ -533,7 +553,8 @@ internal sealed interface ScrapeOutcome {
 
     data class Saved(val files: Int, val details: Boolean,
         val genres: ScraperGenreOutcome = ScraperGenreOutcome.NotAttempted(ScraperGenreSkip.LEGACY_ROUTE),
-        val failures: Int = 0) : ScrapeOutcome {
+        val failures: Int = 0,
+        val mediaOffered: Boolean = false) : ScrapeOutcome {
         /** A batch success needs an acknowledged output and no refused local publication. */
         val successful: Boolean get() = failures == 0 && (files > 0 || details)
     }
@@ -630,8 +651,8 @@ internal class OneGameScrape(private val context: Context,
 
     companion object {
         /**
-         * Tracks offered+selected vs actually downloaded media so failed downloads are always counted as failures
-         * rather than silently dropped into a "no pictures available" outcome (INV-FA-17).
+         * Tracks offered+selected vs actually downloaded media, validating format/dimensions via [MediaByteAdmission]
+         * so error bodies, truncated images, or failed downloads always increment failures (INV-FA-17, INV-5D-11).
          */
         internal fun collectFetchedMedia(
             offered: Map<MediaKind, ScrapedFile>,
@@ -648,7 +669,7 @@ internal class OneGameScrape(private val context: Context,
                     continue
                 }
                 val bytes = download(kind, file)
-                if (bytes != null && acceptBytes(kind, bytes)) {
+                if (bytes != null && MediaByteAdmission.isValid(kind, bytes) && acceptBytes(kind, bytes)) {
                     files[kind] = bytes
                 } else {
                     fetchFailures++
@@ -711,8 +732,8 @@ internal class OneGameScrape(private val context: Context,
     }
 
     /**
-     * Fetches selected offered media and counts every failed or unaccommodated download as a failure so a failed
-     * image download is never presented as "no available artwork" (INV-FA-17).
+     * Fetches selected offered media, validates every payload via [MediaByteAdmission], accounts extra budget only
+     * after publication, and preserves `mediaOffered` so opt-out is never reported as provider absence (INV-FA-17, INV-5D-11).
      */
     fun fetch(gameId: String, game: ScrapedGame, kinds: Set<MediaKind>, details: Boolean): ScrapeOutcome {
         // Videos and manuals only while switched on and within their budget (IMP-26.02), whatever was chosen earlier.
@@ -724,15 +745,21 @@ internal class OneGameScrape(private val context: Context,
             download = { _, file -> ScreenScraperClient.download(file.url) },
             acceptBytes = { kind, bytes ->
                 val extra = kind in MediaExtras.KINDS
-                if (!extra) true
-                else if (MediaExtras.fits(context, bytes.size.toLong())) {
-                    MediaExtras.kept(bytes.size.toLong())
-                    true
-                } else false
+                !extra || MediaExtras.fits(context, bytes.size.toLong())
             },
         )
         val kept = ScrapedMedia(context).saveAcknowledged(gameId, game, batch.files, details)
-        return ScrapeOutcome.Saved(kept.files, kept.details, failures = kept.failures + batch.fetchFailures)
+        if (kept.files > 0) {
+            batch.files.forEach { (kind, bytes) ->
+                if (kind in MediaExtras.KINDS) MediaExtras.kept(bytes.size.toLong())
+            }
+        }
+        return ScrapeOutcome.Saved(
+            files = kept.files,
+            details = kept.details,
+            failures = kept.failures + batch.fetchFailures,
+            mediaOffered = game.media.isNotEmpty(),
+        )
     }
 
     /** Batch downloads revalidate the same credential owner per dispatch, without refreshing the selected account. */
@@ -754,15 +781,20 @@ internal class OneGameScrape(private val context: Context,
             }
             if (downloaded !is ScraperResult.Ok) return ScrapeOutcome.Failed(downloaded)
             val bytes = downloaded.value
-            if (bytes != null && (!extra || MediaExtras.fits(context, bytes.size.toLong()))) {
-                if (extra) MediaExtras.kept(bytes.size.toLong())
+            if (bytes != null && MediaByteAdmission.isValid(kind, bytes) && (!extra || MediaExtras.fits(context, bytes.size.toLong()))) {
                 files[kind] = bytes
             } else {
                 fetchFailures++
             }
         }
         if (launches.source(gameId) is LaunchSource.NotInLibrary) {
-            return ScrapeOutcome.Saved(0, false, genres.import(offer, gameId, details), fetchFailures)
+            return ScrapeOutcome.Saved(
+                files = 0,
+                details = false,
+                genres = genres.import(offer, gameId, details),
+                failures = fetchFailures,
+                mediaOffered = offer.game.media.isNotEmpty(),
+            )
         }
         val kept = ScrapedMedia(context).saveAcknowledged(
             gameId = gameId,
@@ -770,7 +802,18 @@ internal class OneGameScrape(private val context: Context,
             files = files,
             details = details,
         )
-        return ScrapeOutcome.Saved(kept.files, kept.details, genres.import(offer, gameId, details), kept.failures + fetchFailures)
+        if (kept.files > 0) {
+            files.forEach { (kind, bytes) ->
+                if (kind in MediaExtras.KINDS) MediaExtras.kept(bytes.size.toLong())
+            }
+        }
+        return ScrapeOutcome.Saved(
+            files = kept.files,
+            details = kept.details,
+            genres = genres.import(offer, gameId, details),
+            failures = kept.failures + fetchFailures,
+            mediaOffered = offer.game.media.isNotEmpty(),
+        )
     }
 
     internal data class FetchedMediaBatch(val files: Map<MediaKind, ByteArray>, val fetchFailures: Int)
@@ -877,4 +920,146 @@ internal class ScrapeChoice(context: Context) {
         fun effective(choice: Choice, extrasChosen: Boolean): Choice =
             if (extrasChosen) choice else choice.copy(kinds = choice.kinds - MediaExtras.KINDS)
     }
+}
+
+/**
+ * Bounded format, header-structure, and dimension validation for external media payloads before disk publication
+ * (`INV-5D-11`). Rejects HTML/JSON/text error bodies, truncated headers, zero-dimension images, and oversized bitmaps
+ * on both host JVM tests and Android devices.
+ */
+internal object MediaByteAdmission {
+    private const val MAX_IMAGE_SIDE = 8192
+    private const val MAX_IMAGE_PIXELS = 40_000_000L
+
+    fun isValid(kind: MediaKind, bytes: ByteArray): Boolean {
+        if (bytes.isEmpty()) return false
+        return when (kind) {
+            MediaKind.MANUAL -> isValidPdf(bytes)
+            MediaKind.VIDEO -> isValidVideo(bytes)
+            else -> isValidImage(bytes)
+        }
+    }
+
+    private fun isValidImage(bytes: ByteArray): Boolean {
+        val dims = parsePngDimensions(bytes)
+            ?: parseJpegDimensions(bytes)
+            ?: parseWebpDimensions(bytes)
+            ?: return false
+        if (!dimensionsAllowed(dims.first, dims.second)) return false
+        // When running on Android (non-mocked BitmapFactory), also verify platform bounds decoding agrees.
+        val platformCheck = try {
+            val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            if (opts.outWidth == 0 && opts.outHeight == 0 && opts.outMimeType == null) {
+                true
+            } else {
+                dimensionsAllowed(opts.outWidth, opts.outHeight)
+            }
+        } catch (e: RuntimeException) {
+            e.message?.contains("not mocked", ignoreCase = true) == true
+        }
+        return platformCheck
+    }
+
+    private fun dimensionsAllowed(width: Int, height: Int): Boolean =
+        width in 1..MAX_IMAGE_SIDE && height in 1..MAX_IMAGE_SIDE && width.toLong() * height.toLong() <= MAX_IMAGE_PIXELS
+
+    private fun parsePngDimensions(b: ByteArray): Pair<Int, Int>? {
+        if (b.size < 33) return null
+        if (b[0] != 0x89.toByte() || b[1] != 0x50.toByte() || b[2] != 0x4E.toByte() || b[3] != 0x47.toByte() ||
+            b[4] != 0x0D.toByte() || b[5] != 0x0A.toByte() || b[6] != 0x1A.toByte() || b[7] != 0x0A.toByte()
+        ) return null
+        val ihdrLen = be32(b, 8)
+        if (ihdrLen != 13 || b[12] != 'I'.code.toByte() || b[13] != 'H'.code.toByte() ||
+            b[14] != 'D'.code.toByte() || b[15] != 'R'.code.toByte()
+        ) return null
+        val width = be32(b, 16)
+        val height = be32(b, 20)
+        return width to height
+    }
+
+    private fun parseJpegDimensions(b: ByteArray): Pair<Int, Int>? {
+        if (b.size < 16 || b[0] != 0xFF.toByte() || b[1] != 0xD8.toByte() || b[2] != 0xFF.toByte()) return null
+        var pos = 2
+        while (pos + 4 <= b.size) {
+            while (pos < b.size && b[pos] != 0xFF.toByte()) pos++
+            while (pos < b.size && b[pos] == 0xFF.toByte()) pos++
+            if (pos >= b.size) return null
+            val marker = b[pos++].toInt() and 0xFF
+            if (marker == 0xD9 || marker == 0xDA) return null
+            if (marker == 0x01 || marker in 0xD0..0xD8) continue
+            if (pos + 2 > b.size) return null
+            val segLen = ((b[pos].toInt() and 0xFF) shl 8) or (b[pos + 1].toInt() and 0xFF)
+            if (segLen < 2 || pos + segLen > b.size) return null
+            val isSof = marker in 0xC0..0xC3 || marker in 0xC5..0xC7 || marker in 0xC9..0xCB || marker in 0xCD..0xCF
+            if (isSof) {
+                if (segLen < 7) return null
+                val height = ((b[pos + 3].toInt() and 0xFF) shl 8) or (b[pos + 4].toInt() and 0xFF)
+                val width = ((b[pos + 5].toInt() and 0xFF) shl 8) or (b[pos + 6].toInt() and 0xFF)
+                return width to height
+            }
+            pos += segLen
+        }
+        return null
+    }
+
+    private fun parseWebpDimensions(b: ByteArray): Pair<Int, Int>? {
+        if (b.size < 30) return null
+        if (b[0] != 'R'.code.toByte() || b[1] != 'I'.code.toByte() || b[2] != 'F'.code.toByte() || b[3] != 'F'.code.toByte()) return null
+        if (b[8] != 'W'.code.toByte() || b[9] != 'E'.code.toByte() || b[10] != 'B'.code.toByte() || b[11] != 'P'.code.toByte()) return null
+        val chunk = String(b, 12, 4, Charsets.US_ASCII)
+        return when (chunk) {
+            "VP8 " -> {
+                if (b[23] != 0x9D.toByte() || b[24] != 0x01.toByte() || b[25] != 0x2A.toByte()) null
+                else {
+                    val width = ((b[26].toInt() and 0xFF) or ((b[27].toInt() and 0xFF) shl 8)) and 0x3FFF
+                    val height = ((b[28].toInt() and 0xFF) or ((b[29].toInt() and 0xFF) shl 8)) and 0x3FFF
+                    width to height
+                }
+            }
+            "VP8L" -> {
+                if (b[20] != 0x2F.toByte()) null
+                else {
+                    val bits = le32(b, 21)
+                    ((bits and 0x3FFF) + 1) to (((bits ushr 14) and 0x3FFF) + 1)
+                }
+            }
+            "VP8X" -> {
+                val width = ((b[24].toInt() and 0xFF) or ((b[25].toInt() and 0xFF) shl 8) or ((b[26].toInt() and 0xFF) shl 16)) + 1
+                val height = ((b[27].toInt() and 0xFF) or ((b[28].toInt() and 0xFF) shl 8) or ((b[29].toInt() and 0xFF) shl 16)) + 1
+                width to height
+            }
+            else -> null
+        }
+    }
+
+    private fun isValidPdf(b: ByteArray): Boolean =
+        b.size >= 16 &&
+            b[0] == '%'.code.toByte() && b[1] == 'P'.code.toByte() && b[2] == 'D'.code.toByte() &&
+            b[3] == 'F'.code.toByte() && b[4] == '-'.code.toByte() &&
+            (b[5] == '1'.code.toByte() || b[5] == '2'.code.toByte()) && b[6] == '.'.code.toByte()
+
+    private fun isValidVideo(b: ByteArray): Boolean {
+        if (b.size < 16) return false
+        val isMp4 = be32(b, 0) >= 12 && b[4] == 'f'.code.toByte() && b[5] == 't'.code.toByte() &&
+            b[6] == 'y'.code.toByte() && b[7] == 'p'.code.toByte()
+        val isWebm = b[0] == 0x1A.toByte() && b[1] == 0x45.toByte() && b[2] == 0xDF.toByte() && b[3] == 0xA3.toByte()
+        val isAvi = b[0] == 'R'.code.toByte() && b[1] == 'I'.code.toByte() && b[2] == 'F'.code.toByte() &&
+            b[3] == 'F'.code.toByte() && b[8] == 'A'.code.toByte() && b[9] == 'V'.code.toByte() &&
+            b[10] == 'I'.code.toByte() && b[11] == ' '.code.toByte()
+        val isOgg = b[0] == 'O'.code.toByte() && b[1] == 'g'.code.toByte() && b[2] == 'g'.code.toByte() && b[3] == 'S'.code.toByte()
+        return isMp4 || isWebm || isAvi || isOgg
+    }
+
+    private fun be32(b: ByteArray, offset: Int): Int =
+        ((b[offset].toInt() and 0xFF) shl 24) or
+            ((b[offset + 1].toInt() and 0xFF) shl 16) or
+            ((b[offset + 2].toInt() and 0xFF) shl 8) or
+            (b[offset + 3].toInt() and 0xFF)
+
+    private fun le32(b: ByteArray, offset: Int): Int =
+        (b[offset].toInt() and 0xFF) or
+            ((b[offset + 1].toInt() and 0xFF) shl 8) or
+            ((b[offset + 2].toInt() and 0xFF) shl 16) or
+            ((b[offset + 3].toInt() and 0xFF) shl 24)
 }

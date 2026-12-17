@@ -43,7 +43,7 @@ internal object ScreenScraperRequests {
                         synchronized(this@ScreenScraperRequests) { if (connection === this) binder = service }
                         latch.countDown()
                     }
-                    override fun onServiceDisconnected(name: ComponentName?) { binder = null }
+                    override fun onServiceDisconnected(name: ComponentName?) { discard(this, app); latch.countDown() }
                     override fun onBindingDied(name: ComponentName?) { discard(this, app); latch.countDown() }
                     override fun onNullBinding(name: ComponentName?) { discard(this, app); latch.countDown() }
                 }
@@ -62,7 +62,11 @@ internal object ScreenScraperRequests {
         return checkNotNull(binder).also { check(it.isBinderAlive) }
     }
     @Synchronized private fun discard(value: ServiceConnection, app: Context) {
-        if (connection === value) { binder = null; connection = null; app.unbindService(value) }
+        if (connection === value) {
+            binder = null
+            connection = null
+            runCatching { app.unbindService(value) }
+        }
     }
 
     private fun <T> call(code: Int, write: (Parcel) -> Unit, read: (Parcel) -> T): T {
@@ -116,10 +120,18 @@ internal object ScreenScraperRequests {
         }
     } catch (_: Exception) { null }
 
-    /** Local invalidation is fail-closed even if the handler has died; no stale reference is reinterpreted as a URL. */
+    /** Local invalidation is fail-closed and cleanly resets the binding on failure so subsequent calls recover. */
     fun clear() {
         epoch = java.util.UUID.randomUUID().toString()
-        try { if (binder != null) call(ScreenScraperParcel.CLEAR, {}) { check(it.readInt() == 1) } }
-        catch (_: Exception) { binder = null }
+        try {
+            if (binder != null) call(ScreenScraperParcel.CLEAR, {}) { check(it.readInt() == 1) }
+        } catch (_: Exception) {
+            val app = context.get()
+            synchronized(this) {
+                val active = connection
+                if (active != null && app != null) discard(active, app)
+                else { binder = null; connection = null }
+            }
+        }
     }
 }

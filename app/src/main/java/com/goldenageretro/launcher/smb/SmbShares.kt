@@ -106,7 +106,16 @@ internal class SmbShares private constructor(context: Context,
 
     private val connections = HashMap<String, ShareConnections>()
     private val registrationWrites = Mutex()
+    /**
+     * Cross-owner SMB share ownership lock serializing Game Library folder registration, Hop profile retirement,
+     * and manual Forget so an SMB login can never be retired while a game folder is being registered (INV-5D-03).
+     * Lock hierarchy: `ownershipMutex` -> `HopNetworkLibraryManager.writeMutex` -> `LibraryFolderSelection.edits` -> `registrationWrites`.
+     */
+    internal val ownershipMutex = Mutex()
     private val retiring = mutableSetOf<String>()
+
+    /** Runs [block] under the process-wide SMB share ownership lock (INV-5D-03). */
+    internal suspend fun <T> withShareOwnershipLock(block: suspend () -> T): T = ownershipMutex.withLock { block() }
 
     /** Authoritative presence of a share ID in the registry (INV-FA-09): never conflates unreadable with absent. */
     enum class SharePresence { PRESENT, ABSENT, RETIRING, UNREADABLE }

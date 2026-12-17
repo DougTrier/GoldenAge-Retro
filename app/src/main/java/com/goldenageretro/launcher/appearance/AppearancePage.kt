@@ -218,6 +218,7 @@ private fun NativeAppearancePage(theme: Theme, openComputer: () -> Unit) {
         status = status.takeUnless { it == R.string.look_named_kept }
     }
     var pictureScope by rememberSaveable { mutableStateOf(ScreenScope.BOTH) }
+    var pendingPictureScope by rememberSaveable { mutableStateOf<ScreenScope?>(null) }
     var lookName by rememberSaveable { mutableStateOf("") }
     var author by rememberSaveable { mutableStateOf("") }
     var credits by rememberSaveable { mutableStateOf("") }
@@ -228,11 +229,13 @@ private fun NativeAppearancePage(theme: Theme, openComputer: () -> Unit) {
     val refused = remember(look) { Appearance.refused(look) }
     fun kept(ok: Boolean) { status = if (ok) null else R.string.look_not_saved }
     val picture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val scopeSnapshot = pendingPictureScope ?: pictureScope
+        pendingPictureScope = null
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val (hash, refusal) = withContext(Dispatchers.IO) { AppearancePictures.import(context, uri) }
             status = when {
-                hash != null -> if (Appearance.setBackdrop(pictureScope, hash)) null else R.string.look_not_saved
+                hash != null -> if (Appearance.setBackdrop(scopeSnapshot, hash)) null else R.string.look_not_saved
                 refusal == PictureRefusal.TooLarge -> R.string.look_picture_too_large
                 refusal == PictureRefusal.TooManyPixels -> R.string.look_picture_too_many_pixels
                 refusal == PictureRefusal.NoRoom -> R.string.look_picture_no_room
@@ -321,7 +324,10 @@ private fun NativeAppearancePage(theme: Theme, openComputer: () -> Unit) {
             Copy(stringResource(if (look.backdrops[pictureScope] != null) R.string.look_picture_yours else R.string.look_picture_theme),
                 theme, MetricRole.CAPTION, ColorRole.MUTED)
             AppearanceButtons872(theme) {
-                Action(stringResource(R.string.look_choose_picture), theme, compact = true, primary = true) { picture.launch(arrayOf("image/*")) }
+                Action(stringResource(R.string.look_choose_picture), theme, compact = true, primary = true) {
+                    pendingPictureScope = pictureScope
+                    picture.launch(arrayOf("image/*"))
+                }
                 if (look.backdrops[pictureScope] != null) Action(stringResource(R.string.look_remove_picture), theme, compact = true) {
                     kept(Appearance.setBackdrop(pictureScope, null))
                 }

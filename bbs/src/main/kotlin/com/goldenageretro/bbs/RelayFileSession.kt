@@ -776,6 +776,8 @@ internal class RelayFileSession(
         auxiliary = bytes; auxiliaryLastAttempt = null; return true
     }
     private fun reject(request: String, direction: String, reason: String) {
+        // Never tear down an active relay route because a duplicate "busy" rejection collided with pending auxiliary control.
+        if (reason == "busy" && auxiliary != null) return
         aux(SessionProtocol.REFUSED, mapOf("request" to request, "direction" to direction, "reason" to reason))
     }
     private fun enqueue(send: (ByteArray) -> Boolean, bytes: ByteArray): Boolean =

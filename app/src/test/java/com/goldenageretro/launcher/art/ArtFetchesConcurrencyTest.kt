@@ -123,10 +123,18 @@ class ArtFetchesConcurrencyTest {
         val deletedId = "deleted-game-1"
         val game = ScrapedGame(null, "Ghost Title", "Desc", "1995", "Pub", emptyMap())
 
+        val validPng = byteArrayOf(
+            0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+            0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+            0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+            0x08, 0x02, 0x00, 0x00, 0x00, 0x90.toByte(), 0x77, 0x53, 0xDE.toByte(),
+            0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+            0xAE.toByte(), 0x42, 0x60, 0x82.toByte(),
+        )
         val refused = media.saveAcknowledged(
             gameId = deletedId,
             game = game,
-            files = mapOf(MediaKind.BOX to byteArrayOf(1, 2, 3, 4)),
+            files = mapOf(MediaKind.BOX to validPng),
             details = true,
             stillExists = { false },
         )
@@ -138,7 +146,7 @@ class ArtFetchesConcurrencyTest {
         val saved = media.saveAcknowledged(
             gameId = aliveId,
             game = game,
-            files = mapOf(MediaKind.BOX to byteArrayOf(1, 2, 3, 4)),
+            files = mapOf(MediaKind.BOX to validPng),
             details = false,
             stillExists = { true },
         )

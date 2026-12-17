@@ -100,4 +100,34 @@ class VoiceAudioLifecycleTest {
             pool.shutdownNow()
         }
     }
+
+    /**
+     * INV-5D-10: Independent VoicePlayer/VoiceRecorder instances allocate unique per-run staging files so overlapping
+     * runs never overwrite or delete each other's file, and startup cleanup sweeps both legacy and per-run files.
+     */
+    @Test fun fd10_voiceStagingFilesAreUniquePerRunAndCleanedOnStartup() {
+        val cacheDir = temp.newFolder("voice-cache")
+        val playA = VoiceLeftovers.createRunFile(cacheDir, VoiceLeftovers.PLAYING_PREFIX)
+        val playB = VoiceLeftovers.createRunFile(cacheDir, VoiceLeftovers.PLAYING_PREFIX)
+        val recA = VoiceLeftovers.createRunFile(cacheDir, VoiceLeftovers.RECORDING_PREFIX)
+        val recB = VoiceLeftovers.createRunFile(cacheDir, VoiceLeftovers.RECORDING_PREFIX)
+        playA.writeBytes(byteArrayOf(1, 2))
+        playB.writeBytes(byteArrayOf(3, 4))
+        assertFalse("two voice players must never share one staging file", playA.absolutePath == playB.absolutePath)
+        assertFalse("two voice recorders must never share one staging file", recA.absolutePath == recB.absolutePath)
+
+        // Deleting player A's file never removes player B's staging file.
+        assertTrue(playA.delete())
+        assertTrue("player B staging file must survive player A cleanup", playB.isFile)
+
+        // Startup discard sweeps legacy names and all per-run temp files.
+        val legacyPlay = File(cacheDir, VoiceLeftovers.PLAYING).apply { writeBytes(byteArrayOf(9)) }
+        val legacyRec = File(cacheDir, VoiceLeftovers.RECORDING).apply { writeBytes(byteArrayOf(8)) }
+        assertTrue(VoiceLeftovers.discard(cacheDir))
+        assertFalse(playB.exists())
+        assertFalse(recA.exists())
+        assertFalse(recB.exists())
+        assertFalse(legacyPlay.exists())
+        assertFalse(legacyRec.exists())
+    }
 }

@@ -92,39 +92,52 @@ internal class ManualMappings internal constructor(private val store: DurableSto
     suspend fun record(change: ManualMappingChange): ManualMappingResult = try {
         val caller = currentCoroutineContext(); caller.ensureActive()
         if (!valid(change)) ManualMappingResult.ScopeIneligible else store.assetTransaction { meta ->
-            if (meta.generation != ownerGeneration.toString()) return@assetTransaction ManualMappingResult.StoreChanged
-            caller.ensureActive()
-            val digest = digest(change)
-            val prior = operation(change.operationId)
-            if (prior != null) {
-                caller.ensureActive()
-                return@assetTransaction if (exact(prior, change, digest)) ManualMappingResult.AlreadyRecorded(prior.value)
-                    else ManualMappingResult.Conflict(prior.value)
-            }
-            val source = source(change) ?: return@assetTransaction ManualMappingResult.ScopeIneligible
-            val existing = mapping(change.mappingId)
-            val revision = if (change.expectedRevision == null) {
-                if (existing != null || targetExists(change)) return@assetTransaction ManualMappingResult.Conflict(existing)
-                val count = usePrepared("SELECT COUNT(*) FROM manual_mapping") { check(it.step()); it.getLong(0) }
-                if (count >= MAX_MAPPINGS) return@assetTransaction ManualMappingResult.CapacityRefused
-                insertParent(change); wroteOne(this); checkpoint("parent"); caller.ensureActive()
-                1L
-            } else {
-                if (existing == null || !sameTarget(existing, change) || existing.revision != change.expectedRevision)
-                    return@assetTransaction ManualMappingResult.Conflict(existing)
-                if (existing.revision == Long.MAX_VALUE) return@assetTransaction ManualMappingResult.CapacityRefused
-                existing.revision + 1
-            }
-            insertRevision(change, revision, digest); wroteOne(this); checkpoint("revision"); caller.ensureActive()
-            val expected = record(change, revision)
-            if (mapping(change.mappingId) != expected || operation(change.operationId)?.let { exact(it, change, digest) } != true)
-                throw Refused()
-            if (source(change) != source) throw Refused(ManualMappingResult.ScopeIneligible)
-            if (!usePrepared("SELECT 1 FROM store_meta WHERE id=1 AND generation=?") { it.bindText(1,ownerGeneration.toString()); it.step() })
-                throw Refused(ManualMappingResult.StoreChanged)
-            checkpoint("commit"); caller.ensureActive()
-            ManualMappingResult.Recorded(expected)
+            recordInTransaction(this, meta, change)
         }
+    } catch (refused: Refused) { refused.result }
+      catch (_: CancellationException) { ManualMappingResult.Cancelled }
+      catch (_: android.database.SQLException) { ManualMappingResult.ConstraintRefused }
+
+    /** Executes [record] inside an active [store.assetTransaction] so Clear/Undo remains atomic (INV-5D-01). */
+    internal suspend fun recordInTransaction(
+        db: PooledConnection,
+        meta: StoreMeta,
+        change: ManualMappingChange,
+    ): ManualMappingResult = try {
+        val caller = currentCoroutineContext(); caller.ensureActive()
+        if (!valid(change)) return ManualMappingResult.ScopeIneligible
+        if (meta.generation != ownerGeneration.toString()) return ManualMappingResult.StoreChanged
+        caller.ensureActive()
+        val digest = digest(change)
+        val prior = db.operation(change.operationId)
+        if (prior != null) {
+            caller.ensureActive()
+            return if (exact(prior, change, digest)) ManualMappingResult.AlreadyRecorded(prior.value)
+                else ManualMappingResult.Conflict(prior.value)
+        }
+        val source = db.source(change) ?: return ManualMappingResult.ScopeIneligible
+        val existing = db.mapping(change.mappingId)
+        val revision = if (change.expectedRevision == null) {
+            if (existing != null || db.targetExists(change)) return ManualMappingResult.Conflict(existing)
+            val count = db.usePrepared("SELECT COUNT(*) FROM manual_mapping") { check(it.step()); it.getLong(0) }
+            if (count >= MAX_MAPPINGS) return ManualMappingResult.CapacityRefused
+            db.insertParent(change); wroteOne(db); checkpoint("parent"); caller.ensureActive()
+            1L
+        } else {
+            if (existing == null || !sameTarget(existing, change) || existing.revision != change.expectedRevision)
+                return ManualMappingResult.Conflict(existing)
+            if (existing.revision == Long.MAX_VALUE) return ManualMappingResult.CapacityRefused
+            existing.revision + 1
+        }
+        db.insertRevision(change, revision, digest); wroteOne(db); checkpoint("revision"); caller.ensureActive()
+        val expected = record(change, revision)
+        if (db.mapping(change.mappingId) != expected || db.operation(change.operationId)?.let { exact(it, change, digest) } != true)
+            throw Refused()
+        if (db.source(change) != source) throw Refused(ManualMappingResult.ScopeIneligible)
+        if (!db.usePrepared("SELECT 1 FROM store_meta WHERE id=1 AND generation=?") { it.bindText(1, ownerGeneration.toString()); it.step() })
+            throw Refused(ManualMappingResult.StoreChanged)
+        checkpoint("commit"); caller.ensureActive()
+        ManualMappingResult.Recorded(expected)
     } catch (refused: Refused) { refused.result }
       catch (_: CancellationException) { ManualMappingResult.Cancelled }
       catch (_: android.database.SQLException) { ManualMappingResult.ConstraintRefused }
@@ -132,9 +145,18 @@ internal class ManualMappings internal constructor(private val store: DurableSto
     /** The latest record for one mapping, or null when it does not exist; malformed history refuses (baseline 24). */
     suspend fun current(mappingId: UUID): ManualMappingCurrent = try {
         store.assetTransaction { meta ->
-            if (meta.generation != ownerGeneration.toString()) ManualMappingCurrent.StoreChanged
-            else mapping(mappingId)?.let { ManualMappingCurrent.Found(it) } ?: ManualMappingCurrent.Absent
+            currentInTransaction(this, meta, mappingId)
         }
+    } catch (_: Refused) { ManualMappingCurrent.Unavailable }
+      catch (_: android.database.SQLException) { ManualMappingCurrent.Unavailable }
+
+    internal suspend fun currentInTransaction(
+        db: PooledConnection,
+        meta: StoreMeta,
+        mappingId: UUID,
+    ): ManualMappingCurrent = try {
+        if (meta.generation != ownerGeneration.toString()) ManualMappingCurrent.StoreChanged
+        else db.mapping(mappingId)?.let { ManualMappingCurrent.Found(it) } ?: ManualMappingCurrent.Absent
     } catch (_: Refused) { ManualMappingCurrent.Unavailable }
       catch (_: android.database.SQLException) { ManualMappingCurrent.Unavailable }
 

@@ -13,11 +13,13 @@ import android.content.Context
 import com.goldenageretro.persistence.CollectionCreateAdmission
 import com.goldenageretro.persistence.CollectionCreateOutcome
 import com.goldenageretro.persistence.CollectionEditorEdit
+import com.goldenageretro.persistence.CollectionEditorOpen
 import com.goldenageretro.persistence.CollectionEditorStatus
 import com.goldenageretro.persistence.CollectionMemberEditorOpen
 import com.goldenageretro.persistence.CollectionOutcome
 import com.goldenageretro.persistence.CollectionWrite
 import com.goldenageretro.persistence.LibraryCollectionCreate
+import com.goldenageretro.persistence.LibraryCollectionEditors
 import com.goldenageretro.persistence.LibraryCollectionMemberEditors
 import com.goldenageretro.persistence.LibraryGamePreview
 import java.util.UUID
@@ -41,6 +43,19 @@ internal object BackupCollectionWrites {
         return if (write is CollectionWrite.Durable && write.outcome == CollectionOutcome.APPLIED &&
             write.operationId == admission.handle.request.operationId &&
             write.revision > admission.handle.request.expectedRevision) Created.YES else Created.NO
+    }
+
+    /** Reactivates a soft-deleted collection UUID during an explicit user-confirmed restore (INV-FA-05). */
+    suspend fun reactivate(context: Context, id: UUID): Boolean {
+        val opened = LibraryCollectionEditors.open(context, id) as? CollectionEditorOpen.Opened ?: return false
+        val editor = opened.editor
+        return try {
+            if (editor.setActive(true) != CollectionEditorEdit.Accepted) false
+            else {
+                val settled = editor.state.first { it.active.status != CollectionEditorStatus.PENDING }
+                settled.active.status == CollectionEditorStatus.KEPT
+            }
+        } finally { editor.close() }
     }
 
     /** Wait for the admitted member's terminal state; detaching this editor never cancels store-owned work. */

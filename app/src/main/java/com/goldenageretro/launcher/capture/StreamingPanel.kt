@@ -69,14 +69,25 @@ internal fun rememberStreamingContent874(theme: Theme, onGoLive: (CaptureOutput)
         list = stored.rows
         keys = withContext(Dispatchers.IO) { list.filter { store.hasKey(it) }.map { it.id }.toSet() }
     }
+    var formRev by remember { mutableStateOf(0L) }
+    var busy by remember { mutableStateOf(false) }
     // Every change goes through the destinations' one command owner, off the main thread, and is read back after
-    // (INV-855, INV-856); a failure is said, never shown as done.
+    // (INV-855, INV-856); a failure is said, never shown as done, and stale completions never wipe newer drafts.
     fun change(command: suspend () -> StreamEdit, done: () -> Unit = {}) {
+        if (busy) return
+        val ticket = formRev
+        busy = true
         scope.launch {
-            val edit = withContext(Dispatchers.IO) { command() }
-            status = streamEditWords(edit)
-            if (edit == StreamEdit.SAVED) done()
-            refresh++
+            try {
+                val edit = withContext(Dispatchers.IO) { command() }
+                if (ticket == formRev) {
+                    status = streamEditWords(edit)
+                    if (edit == StreamEdit.SAVED) done()
+                }
+                refresh++
+            } finally {
+                busy = false
+            }
         }
     }
     var inspected by remember { mutableStateOf<UUID?>(null) }
@@ -113,14 +124,26 @@ internal fun rememberStreamingContent874(theme: Theme, onGoLive: (CaptureOutput)
         if (choosing == null) {
             LookDropdown872(theme, stringResource(R.string.recordings874_service),
                 StreamService.entries.map { LookOption872(it.name, stringResource(R.string.stream_add, it.label)) }, null, adding ?: "services") {
-                val service = StreamService.valueOf(it)
-                adding = service; server = service.server.orEmpty(); key = ""
+                if (!busy) {
+                    val service = StreamService.valueOf(it)
+                    adding = service; server = service.server.orEmpty(); key = ""; formRev++
+                }
             }
         } else {
-            if (choosing.server == null) SignInField(theme, stringResource(R.string.stream_server), server, secret = false) { server = it }
-            SignInField(theme, stringResource(R.string.stream_key), key, secret = true) { key = it }
+            if (choosing.server == null) SignInField(theme, stringResource(R.string.stream_server), server, secret = false) {
+                if (!busy) {
+                    val prevHost = RtmpUrl.parse(server)?.host
+                    val nextHost = RtmpUrl.parse(it)?.host
+                    if (key.isNotEmpty() && (nextHost == null || (prevHost != null && prevHost != nextHost))) key = ""
+                    server = it; formRev++
+                }
+            }
+            SignInField(theme, stringResource(R.string.stream_key), key, secret = true) {
+                if (!busy) { key = it; formRev++ }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
                 Action(stringResource(R.string.stream_save), theme, compact = true, primary = true) {
+                    if (busy) return@Action
                     val url = RtmpUrl.parse(server)
                     if (url == null || key.isBlank()) { status = R.string.stream_bad_entry; return@Action }
                     val destination = StreamDestination(UUID.randomUUID(), choosing, server.trim(), selected = true)
@@ -128,7 +151,9 @@ internal fun rememberStreamingContent874(theme: Theme, onGoLive: (CaptureOutput)
                     // The form clears only once the destination and its key are both kept (INV-855).
                     change({ store.add(destination, secret) }) { key = ""; adding = null }
                 }
-                Action(stringResource(R.string.stream_cancel), theme, compact = true) { adding = null; key = "" }
+                Action(stringResource(R.string.stream_cancel), theme, compact = true) {
+                    if (!busy) { adding = null; key = ""; formRev++ }
+                }
             }
         }
     }, destinations = {
