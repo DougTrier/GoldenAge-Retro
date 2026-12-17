@@ -39,6 +39,7 @@ TRANSFER_PAGE_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/transfe
 TRANSFER_FOLDER_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/transfer/TransferFolderPage.kt"
 GB_TEST_CLASS = "com.goldenageretro.launcher.GateBlindBehavioralRegressionTest"
 EX_TEST_CLASS = "com.goldenageretro.launcher.ExploratoryAuditBehavioralRegressionTest"
+SOURCE_RULES_CLASS = "com.goldenageretro.launcher.SourceRulesTest"
 PLAYER_TEST_CLASS = "com.goldenageretro.launcher.hop.HopPlayerTest"
 HOP_TEST_CLASS = "com.goldenageretro.launcher.hop.HopBuild43Test"
 FA_APP_TEST_CLASS = "com.goldenageretro.launcher.ForensicAuditBehavioralRegressionTest"
@@ -752,6 +753,7 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
         FA_APP_TEST_CLASS,
         "--tests", HOP_TEST_CLASS,
         "--tests", PLAYER_TEST_CLASS,
+        "--tests", SOURCE_RULES_CLASS,
         ":core:persistence:testDebugUnitTest",
         "--rerun",
         "--tests",
@@ -785,6 +787,10 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
         [f"fa{i:02d}_" for i in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23)]
         + [f"fd{i:02d}_" for i in (2, 3, 4, 5, 6, 7, 8, 11, 12)]
         + ["x01_", "x02_", "x07_"],
+    )
+    fa_app += _verify_junit_receipt(
+        ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{SOURCE_RULES_CLASS}.xml",
+        [], exact=("everyTestThatReadsProjectSourceGoesThroughSourceRule",),
     )
     fa_app += _verify_junit_receipt(ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{HOP_TEST_CLASS}.xml",
                                     [f"hop43_{i}_" for i in range(1, 27)])

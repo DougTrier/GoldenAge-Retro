@@ -9,6 +9,7 @@
 
 package com.goldenageretro.launcher.hop
 
+import com.goldenageretro.launcher.SourceRule
 import com.goldenageretro.launcher.catalog.timemachine.HistoricalArchiveRecord
 import com.goldenageretro.launcher.catalog.timemachine.HistoricalCategory
 import com.goldenageretro.launcher.catalog.timemachine.HistoricalConflictStatus
@@ -68,7 +69,10 @@ class HopPlayerTest {
         val song = track.copy(album = "Chicago - The Best of (2 CD) 2007 [FLAC] - LocalCopy",
             albumArtist = "Chicago", artist = "Chicago", title = "Questions 67 And 68", yearTag = "")
         val titles = listOf(song.title, "If You Leave Me Now") + List(28) { "Track $it" }
-        val lines = java.io.File("src/main/assets/time-machine/album_references.txt").readLines()
+        val lines = SourceRule.structural(
+            "src/main/assets/time-machine/album_references.txt",
+            "The packaged two-disc reference must retain a sourced date, aliases and track evidence.",
+        ).lines()
         fun match(s: WatchTrack, names: List<String> = titles) = HopAlbumIdentity.identify(s, names, lines.asSequence(), today)
         val reference = requireNotNull(match(song))
         assertEquals("2007-10-02", reference.date.label)
