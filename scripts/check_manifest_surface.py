@@ -529,6 +529,22 @@ def device_test_findings(root, reviewed):
     return found
 
 
+def rotation_findings(application):
+    """Check both Compose hosts, including the non-exported companion display."""
+    found = []
+    for host in ("MainActivity", "CompanionActivity"):
+        name = f"com.goldenageretro.launcher.{host}"
+        nodes = [node for node in application.findall("activity") if node.get(ANDROID + "name") == name]
+        if len(nodes) != 1:
+            found.append(f"Screen rotation requires exactly one {name} in the merged release manifest")
+            continue
+        handled = set(nodes[0].get(ANDROID + "configChanges", "").split("|"))
+        missing = sorted({"orientation", "screenSize"} - handled)
+        if missing:
+            found.append(f"{host} must handle screen rotation. Missing configChanges: {', '.join(missing)}")
+    return found
+
+
 def findings(root):
     """Returns (status, findings). BLOCKED when the artifact or the list is unavailable."""
     reviewed, problem = load(root)
@@ -556,6 +572,7 @@ def findings(root):
     application = tree.getroot().find("application")
     if application is None:
         return "BLOCKED", ["Merged manifest has no <application>"]
+    found.extend(rotation_findings(application))
 
     for name, expected in reviewed.get("required_application_attributes", {}).items():
         actual = application.get(name.replace("android:", ANDROID))

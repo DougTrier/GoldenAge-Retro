@@ -12,10 +12,12 @@ import re
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_build_docs  # noqa: E402
+import check_manifest_surface  # noqa: E402
 import check_package_surface  # noqa: E402
 import generate_code_metrics  # noqa: E402
 import generate_invariants_index  # noqa: E402
@@ -68,6 +70,31 @@ def _make_minimal_fixture(tmp: Path, version="1.2.3.4", build="9", digest="a" * 
         "# Public Engineering Invariant Index\n- **Publicly indexed invariants:** 1\n",
         encoding="utf-8",
     )
+
+
+class ReleaseRotationTest(unittest.TestCase):
+    def test_each_host_requires_both_rotation_flags(self):
+        android = check_manifest_surface.ANDROID
+        app = ET.Element("application")
+        for host in ("MainActivity", "CompanionActivity"):
+            ET.SubElement(app, "activity", {
+                android + "name": f"com.goldenageretro.launcher.{host}",
+                android + "configChanges": "screenSize|keyboardHidden|orientation",
+                android + "exported": "false" if host == "CompanionActivity" else "true",
+            })
+        self.assertEqual([], check_manifest_surface.rotation_findings(app))
+        for node in list(app):
+            attr = android + "configChanges"
+            original = node.attrib.pop(attr)
+            for flags in (None, "orientation", "screenSize", "orientation|smallestScreenSize"):
+                with self.subTest(host=node.get(android + "name"), flags=flags):
+                    if flags is not None:
+                        node.set(attr, flags)
+                    self.assertEqual(1, len(check_manifest_surface.rotation_findings(app)))
+            node.set(attr, original)
+            app.remove(node)
+            self.assertEqual(1, len(check_manifest_surface.rotation_findings(app)))
+            app.append(node)
 
 
 class BuildDocsAndMetricsTest(unittest.TestCase):

@@ -71,7 +71,7 @@ def build_gate_specs(base_rev: str) -> list[GateSpec]:
             gate_id="GASS-SEC-MANIFEST",
             gass_tier="P0",
             reproducibility="B: deterministic gate",
-            summary="Merged release manifest exported components & permissions surface",
+            summary="Merged release manifest permissions, exports and screen rotation on main and companion displays",
             command=(py, "-B", "scripts/check_manifest_surface.py"),
             requires_release_apk=True,
         ),
@@ -144,7 +144,7 @@ def build_gate_specs(base_rev: str) -> list[GateSpec]:
             gate_id="GASS-ENG-BEHAVIOR",
             gass_tier="P1",
             reproducibility="B: deterministic gate",
-            summary="Gate-blind behavioral invariants (INV-GB-01..20 JVM suite + HopNetworkIndexDb SQLite replays)",
+            summary="Behavioral JVM and SQLite checks including rotation, screen restoration and NAS playback",
             command=(py, "-B", "scripts/check_gate_blind_behavior.py"),
         ),
     ]
