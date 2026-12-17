@@ -40,6 +40,9 @@ internal class RecordShape(
 
     /** True where lowering the stylus would put it on this record at all, rather than on the mat beside it. */
     fun covers(stylusRadius: Float): Boolean = stylusRadius <= radius
+
+    // The ungrooved lead-in is between the raised lip and the first music groove.
+    val dropRadius: Float get() = radius * 0.98f
 }
 
 /**
@@ -70,6 +73,16 @@ internal data class GrooveBand(
     val hasProportionalBands: Boolean = false,
     val allTrackBands: List<SideTrackBand> = emptyList(),
 ) {
+    fun cueRadius(shape: RecordShape, sideTrackIndex: Int): Float =
+        if (sideTrackIndex == 0) shape.dropRadius else outerRadius
+
+    /** Glide into the moving first groove over the first second of playback, without delaying audio. */
+    fun enteringRadius(shape: RecordShape, progress: Double, seconds: Double): Float {
+        val t = seconds.coerceIn(0.0, 1.0).toFloat()
+        val groove = radiusAt(progress)
+        return groove + (shape.dropRadius - groove) * (1f - t * t * (3f - 2f * t))
+    }
+
     fun radiusAt(progress: Double): Float {
         val t = progress.coerceIn(0.0, 1.0).toFloat()
         return outerRadius - t * (outerRadius - innerRadius)

@@ -41,6 +41,18 @@ GB_TEST_CLASS = "com.goldenageretro.launcher.GateBlindBehavioralRegressionTest"
 EX_TEST_CLASS = "com.goldenageretro.launcher.ExploratoryAuditBehavioralRegressionTest"
 SOURCE_RULES_CLASS = "com.goldenageretro.launcher.SourceRulesTest"
 PLAYER_TEST_CLASS = "com.goldenageretro.launcher.hop.HopPlayerTest"
+TURNTABLE_REPLAYS = {
+    "com.goldenageretro.launcher.hop.HopTest": (
+        "deckPitchStaysOnTheClearStripAndReceivesTouchesAcrossTheTrack",
+        "firstTrackDropsInsideTheLipAndGlidesToTheGrooveOnlyAtSideStart",
+    ),
+    "com.goldenageretro.launcher.hop.HopArtworkAbuseTest": (
+        "closeUpLampClearsThePlatterAndStaysWithinTheDeck",
+        "projectedDiamondLandsBetweenTheOuterGrooveAndTheLip",
+        "closeUpArmParksLevelAndTravelsContinuouslyOnBothFormats",
+        "lowAngleTonearmInverseKinematicsTracksMonotonicallyFromRestToInnerGroove",
+    ),
+}
 HOP_TEST_CLASS = "com.goldenageretro.launcher.hop.HopBuild43Test"
 FA_APP_TEST_CLASS = "com.goldenageretro.launcher.ForensicAuditBehavioralRegressionTest"
 FA_PERSIST_TEST_CLASS = "com.goldenageretro.persistence.ForensicPersistenceBehavioralRegressionTest"
@@ -708,6 +720,7 @@ const hopDoBrowse = globalThis.__hopDoBrowse;
 
 # These exact replay names must survive refactors. Hardware/provider availability is tested separately.
 MUSIC_WATCH_REPLAYS = (
+    "turntableDrawOrderProjectionAndStopStayWiredToBothDecks",
     "livePlayerReachesBothEdgesAfterRotationWithoutReopening",
     "miniPlayerObservesAndReleasesTheCurrentHostLayout",
     "musicReturnSurvivesRotationAndCannotHijackDiscoverOrGameHandoff",
@@ -755,6 +768,7 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
         FA_APP_TEST_CLASS,
         "--tests", HOP_TEST_CLASS,
         "--tests", PLAYER_TEST_CLASS,
+        *(arg for name in TURNTABLE_REPLAYS for arg in ("--tests", name)),
         "--tests", SOURCE_RULES_CLASS,
         ":core:persistence:testDebugUnitTest",
         "--rerun",
@@ -796,6 +810,10 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
     )
     fa_app += _verify_junit_receipt(ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{HOP_TEST_CLASS}.xml",
                                     [f"hop43_{i}_" for i in range(1, 27)])
+    for name, cases in TURNTABLE_REPLAYS.items():
+        fa_app += _verify_junit_receipt(
+            ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{name}.xml", [], exact=cases,
+        )
     fa_app += _verify_junit_receipt(
         ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{PLAYER_TEST_CLASS}.xml",
         ["albumFirstAndSingle", "ambiguousArtist", "ignoresInventedDay", "draggingAndRotation",

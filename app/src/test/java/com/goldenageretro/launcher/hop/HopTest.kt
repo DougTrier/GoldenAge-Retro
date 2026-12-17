@@ -80,6 +80,25 @@ class HopTest {
         assertTrue(arm.innerLimit < lp.leadOut)
     }
 
+    @Test fun firstTrackDropsInsideTheLipAndGlidesToTheGrooveOnlyAtSideStart() {
+        for (shape in listOf(lp, RecordShape("single", 92f, 34f, 87f, 54.5f, 4f))) {
+            val first = GrooveBand.compute(shape, shape !== lp, 180.0, 0, 3)
+            val second = GrooveBand.compute(shape, shape !== lp, 180.0, 1, 3)
+            val drop = first.cueRadius(shape, 0)
+            assertTrue(drop > shape.leadIn && drop < shape.radius)
+            assertEquals(drop, first.enteringRadius(shape, 0.0, 0.0), 0.001f)
+            assertEquals(second.outerRadius, second.cueRadius(shape, 1), 0.001f)
+            var previous = drop
+            for (tick in 1..60) {
+                val seconds = tick / 60.0
+                val radius = first.enteringRadius(shape, seconds / 180, seconds)
+                assertTrue(previous - radius in 0f..0.2f)
+                previous = radius
+            }
+            assertEquals(first.radiusAt(1.0 / 180), previous, 0.001f)
+        }
+    }
+
     @Test fun recordProgressRunsFromRimToLabel() {
         assertEquals(lp.leadIn, lp.radiusAt(0.0), 0f)
         assertEquals(lp.leadOut, lp.radiusAt(1.0), 0f)
@@ -155,6 +174,26 @@ class HopTest {
             assertEquals(control, layout.controlAt(layout.deck(layout.px(centre))))
         }
         assertEquals(null, layout.controlAt(manifest.spindle))
+    }
+
+    @Test fun deckPitchStaysOnTheClearStripAndReceivesTouchesAcrossTheTrack() {
+        for (canvas in listOf(Size(1920f, 1080f), Size(1240f, 1080f), Size(640f, 480f))) {
+            val layout = HopLayout(manifest, canvas, deckOnly = true)
+            val slider = layout.bounds(HopControl.PITCH)
+            // In deck.webp the transport lettering begins at y=392. Allow room for the focus outline.
+            assertTrue(slider.top > layout.bounds(HopControl.SPEED_33).bottom)
+            assertTrue(slider.top > layout.bounds(HopControl.SPEED_45).bottom)
+            assertTrue(slider.bottom + 4f < 392f)
+            assertTrue(slider.left >= 440f && slider.right <= 552f)
+            assertEquals(102f, slider.width, 0.01f)
+            assertEquals(28f, slider.height, 0.01f)
+            for (x in listOf(slider.left + 1f, slider.centre.x, slider.right - 1f)) {
+                for (y in listOf(slider.top + 1f, slider.centre.y, slider.bottom - 1f)) {
+                    assertEquals(HopControl.PITCH, layout.controlAt(layout.deck(layout.px(x, y))))
+                }
+            }
+            assertEquals(null, layout.controlAt(DeckPoint(452f, 280f)))
+        }
     }
 
     @Test fun strobePhysicsFreezesAtNominalSpeedAndDriftsOffSync() {

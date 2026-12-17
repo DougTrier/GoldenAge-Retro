@@ -236,6 +236,29 @@ class HopPlayerTest {
         }
     }
 
+    @Test fun turntableDrawOrderProjectionAndStopStayWiredToBothDecks() {
+        val hop = "src/main/java/com/goldenageretro/launcher/hop/"
+        val deck = SourceRule.structural(
+            hop + "HopStage.kt",
+            "The pitch plate must be drawn below the moving tonearm in the dual-screen deck.",
+        ).substringAfter("fun DrawScope.drawHopDeckOnly(").substringBefore("\n}")
+        val slider = deck.indexOf("drawDeckPitchSlider(scene)")
+        assertTrue(slider >= 0 && slider < deck.indexOf("drawTonearm(scene)"))
+        val closeUp = SourceRule.structural(
+            hop + "HopLowAngleStage.kt",
+            "Both seated and animated records must draw the arm in its projected plane.",
+        )
+        assertEquals(2, closeUp.split("drawPivotedTonearm(scene,").size - 1)
+        val swing = closeUp.substringAfter("fun DrawScope.drawPivotedTonearm(").substringBefore("\n    }")
+        assertTrue("scale(armWidthScale(blend), armHeightScale(blend) * depth" in swing)
+        assertTrue("rotate(swingDeg, pivotPx)" in swing && "scale(1f, 1f / depth, pivotPx)" in swing)
+        val controls = SourceRule.structural(
+            hop + "HopCrateUi.kt",
+            "Close-up Stop must park the arm instead of sending the Play/Pause toggle.",
+        ).substringAfter("fun HopVinylCloseUpOverlay(").substringBefore("\n}")
+        assertTrue("onDeckControl(if (playing) HopControl.STOP else HopControl.START)" in controls)
+    }
+
     @Test fun miniPlayerObservesAndReleasesTheCurrentHostLayout() {
         val source = SourceRule.structural(
             "src/main/java/com/goldenageretro/launcher/hop/HopMiniPlayer.kt",

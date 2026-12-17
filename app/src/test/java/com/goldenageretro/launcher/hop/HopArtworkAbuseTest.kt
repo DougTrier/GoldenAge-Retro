@@ -421,6 +421,66 @@ class HopArtworkAbuseTest {
     }
 
     @Test
+    fun closeUpLampClearsThePlatterAndStaysWithinTheDeck() {
+        // platter.webp is 558 px wide at 2.76 * 1.045, with the spindle at x=279.3.
+        val skirtRight = 354f + (558f - 279.3f) * 2.76f * 1.045f
+        val knob = 354f + (613f + HopLowAngleStage.SWITCH_STRIP_SHIFT - 322.6f) * 2.76f
+        val lensRadius = 48f * 2.76f * 0.66f
+        assertTrue("Keep the blue lens outside the skirt", knob - lensRadius > skirtRight + 8f)
+        assertTrue("Keep the adjacent switch visible", knob + (680f - 613f) * 2.76f < HopLowAngleStage.REF_W)
+    }
+
+    @Test
+    fun closeUpArmParksLevelAndTravelsContinuouslyOnBothFormats() {
+        val blend = HopLowAngleStage.restBlend(199f)
+        val depth = HopLowAngleStage.armDepth(blend)
+        val width = HopLowAngleStage.armWidthScale(blend)
+        val height = HopLowAngleStage.armHeightScale(blend)
+        val parked = HopLowAngleStage.solveStylusAngle(199f, isSingle = false)
+        assertEquals(parked, HopLowAngleStage.solveStylusAngle(199f, isSingle = true), 0.01f)
+        val angle = Math.toRadians(parked.toDouble())
+        val sin = kotlin.math.sin(angle)
+        val cos = kotlin.math.cos(angle)
+        // Front edge of the metal headshell in arm.webp, from (0,236) to (67,274).
+        val edgeX = width * (67 * cos - 38 * sin / depth)
+        val edgeY = height * (67 * sin * depth + 38 * cos) + edgeX * HopLowAngleStage.headSlope
+        assertEquals(7.0, Math.toDegrees(kotlin.math.atan2(edgeY, edgeX)), 0.6)
+        // The left edge of the black cartridge descends from (22,265) to (0,305).
+        assertTrue("Vertical cartridge", kotlin.math.abs(width * (-22 * cos - 40 * sin / depth)) < 1.0)
+        val stylusX = 1200.46 + 2.76 * 0.565 * width * ((45 - 483) * cos - (342 - 56.6) * sin / depth) +
+            HopLowAngleStage.DOCK_X
+        val stylusY = 164.7 + 2.76 * 0.565 * height * ((45 - 483) * sin * depth + (342 - 56.6) * cos) +
+            HopLowAngleStage.DOCK_Y
+        assertTrue("Park the stylus beyond the platter skirt", stylusX > 354 + 279.3 * 2.76 * 1.045)
+        assertTrue("Keep the cartridge clear of the switch", stylusY < 690.0)
+        val visibleBottom = (HopLowAngleStage.REF_H + HopLowAngleStage.REF_W * 9f / 16f) / 2f
+        assertTrue("Parked stylus must clear the widescreen crop", stylusY < visibleBottom - 20f)
+        for (single in listOf(false, true)) {
+            var previous = HopLowAngleStage.solveStylusAngle(205f, single)
+            for (radius in 204 downTo 55) {
+                val next = HopLowAngleStage.solveStylusAngle(radius.toFloat(), single)
+                assertTrue("Discontinuous swing at radius $radius", next > previous && next - previous < 0.5f)
+                previous = next
+            }
+        }
+    }
+
+    @Test
+    fun projectedDiamondLandsBetweenTheOuterGrooveAndTheLip() {
+        for (single in listOf(false, true)) {
+            val disc = if (single) RecordShape("single", 92f, 34f, 87f, 54.5f, 4f)
+                else RecordShape("lp", 158f, 53f, 152f, 63f, 3f)
+            val a = Math.toRadians(HopLowAngleStage.solveStylusAngle(disc.dropRadius, single).toDouble())
+            val dx = 1200.46 - 354 + 1.5594 * (-438 * kotlin.math.cos(a) - 285.4 / 0.75 * kotlin.math.sin(a))
+            val dy = 164.7 - 466 + 1.5594 * (-438 * 0.75 * kotlin.math.sin(a) + 285.4 * kotlin.math.cos(a))
+            val v = dy / 362.45
+            val radial = kotlin.math.hypot(dx / 747, v) / (1 + 0.151368 * v)
+            val rim = 0.992 * (if (single) 446.0 / 755.0 else 1.0)
+            assertEquals(0.98, radial / rim, 0.002)
+        }
+    }
+
+    @Test
     fun lowAngleTonearmInverseKinematicsTracksMonotonicallyFromRestToInnerGroove() {
         val restDeg = HopLowAngleStage.solveStylusAngle(199f, isSingle = false)
         val lpOuterDeg = HopLowAngleStage.solveStylusAngle(152f, isSingle = false)

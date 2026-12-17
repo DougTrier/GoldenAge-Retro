@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -48,7 +49,7 @@ import kotlin.math.roundToInt
 
 /**
  * Photorealistic low-angle macro close-up turntable renderer optimized for the AYN Thor bottom display
- * (`1240×1080`, 31:27) and adaptively cropped without stretching on other handhelds.
+ * and framed to keep the full width of the deck, including the arm rest, on both screens.
  *
  * Calibrated directly against the seated-listening reference photograph using `low-angle/manifest.json`:
  * - Brushed-silver chassis (`chassis.webp`) with real metallic grain, rear hinges, recessed platter & gimbal
@@ -60,24 +61,45 @@ import kotlin.math.roundToInt
  *   (`0.885, 0.165`) and tracks smoothly inward along the RIAA `GrooveBand`.
  */
 internal object HopLowAngleStage {
-    const val REF_W = 1240f
+    const val REF_W = 1464f
     const val REF_H = 1080f
     private const val CHASSIS_SPINDLE_X = 322.6f
     private const val CHASSIS_SPINDLE_Y = 158.7f
     private const val CHASSIS_GIMBAL_X = 606.1f
     private const val CHASSIS_GIMBAL_Y = 84.7f
-    private const val CHASSIS_KNOB_X = 613.0f
-    private const val CHASSIS_KNOB_Y = 244.0f
+    // Both the unlit metal switch baked into the deck and its live blue lens move together.
+    internal const val SWITCH_STRIP_SHIFT = 38f
+    private const val CHASSIS_KNOB_X = 613.0f + SWITCH_STRIP_SHIFT
+    private const val CHASSIS_KNOB_Y = 246.5f
     private const val CHASSIS_SX = 2.76f
     private const val CHASSIS_SY = 3.45f
+    private const val LENS_SX = CHASSIS_SX * 0.66f
+    private const val LENS_SY = CHASSIS_SY * 0.635f
     private const val GIMBAL_SHIFT_X = 54f
     private const val GIMBAL_SHIFT_Y = -50f
     private const val GIMBAL_SCALE_MUL = 0.47f
     private const val ARM_SCALE_MUL = 0.565f
+    // The arm sprite already contains perspective. Beyond the LP edge, ease out the groove
+    // projection so the cartridge hangs vertically instead of shearing toward the spindle.
+    internal fun restBlend(radius: Float): Float {
+        val t = ((radius - 158f) / (199f - 158f)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    // Calibrated from the 67 x 38 front edge and the 22 x 40 cartridge side in arm.webp.
+    internal fun armDepth(blend: Float) = 0.75f + 0.25f * blend
+    internal fun armWidthScale(blend: Float) = 1f - 0.28f * blend
+    internal fun armHeightScale(blend: Float) = 1f - 0.068f * blend
+    // The parked needle hangs over the plinth, past the platter skirt and above the power switch.
+    internal const val DOCK_X = 314f
+    internal const val DOCK_Y = -189f
+    // Clockwise yaw in the close-up. Keep the cartridge sides vertical and the tip fixed.
+    internal val headSlope = kotlin.math.tan(Math.toRadians(7.0)).toFloat()
     private const val SPINDLE_REF_X = 354f
     private const val SPINDLE_REF_Y = 484f
     private const val REC_OFFSET_Y = -18f
     private const val LP_DISC_RX = 755f
+    private const val DISC_FIT = 0.992f
     private const val LP_DISC_RY = 371f
     private const val SINGLE_DISC_RX = 446f
     private const val SQUASH_Y = LP_DISC_RY / LP_DISC_RX
@@ -274,7 +296,7 @@ internal object HopLowAngleStage {
 
         // 11. Subtle illuminated cobalt-blue indicator ring on the bottom-right chrome knob when motor runs.
         if (table.motor) {
-            drawSprite("low-angle/power-on.webp", knobX, knobY, CHASSIS_SX * 0.66f)
+            drawSprite("low-angle/power-on.webp", knobX, knobY, LENS_SX, LENS_SY)
         }
 
         // 11. Subtle smoked-acrylic specular sheen across the viewport when lid is closed.
@@ -385,8 +407,8 @@ internal object HopLowAngleStage {
         drawPivotedTonearm(scene, Offset(ox + (gimbalX + 10f) * s, oy + (gimbalY - 14f) * s), CHASSIS_SX * ARM_SCALE_MUL * s)
         if (table.motor) {
             scene.art.sprite("low-angle/power-on.webp")?.let { bmp ->
-                val bw = bmp.width * CHASSIS_SX * 0.66f * s
-                val bh = bmp.height * CHASSIS_SX * 0.66f * s
+                val bw = bmp.width * LENS_SX * s
+                val bh = bmp.height * LENS_SY * s
                 drawImage(
                     bmp, IntOffset.Zero, IntSize(bmp.width, bmp.height),
                     IntOffset((ox + knobX * s - bw * 0.5f).roundToInt(), (oy + knobY * s - bh * 0.5f).roundToInt()),
@@ -572,7 +594,9 @@ internal object HopLowAngleStage {
             ay = 0.86f,
             a = if (dustCoverClosed) 0.78f else 0.54f,
         )
-        blit("low-angle/chassis.webp", refCx = chOx, refCy = chOy, sx = CHASSIS_SX, sy = CHASSIS_SY, ax = 0f, ay = 0f)
+        art.sprite("low-angle/chassis.webp")?.let { chassis ->
+            drawChassis(chassis, Offset(ox + chOx * s, oy + chOy * s), s)
+        }
         blit(
             "low-angle/platter.webp",
             refCx = recCx,
@@ -582,6 +606,29 @@ internal object HopLowAngleStage {
             ax = 279.3f / 558f,
             ay = 92.5f / 276f,
         )
+    }
+
+    // Bake a single continuous metal surface. Only stretch the empty metal around the pair
+    // of switches. The platter well, gimbal, switch dimensions and outer edges stay fixed.
+    private fun DrawScope.drawChassis(chassis: ImageBitmap, origin: Offset, scale: Float) {
+        val cols = 48
+        val rows = 42
+        val points = FloatArray((cols + 1) * (rows + 1) * 2)
+        var index = 0
+        for (row in 0..rows) {
+            val y = row * chassis.height.toFloat() / rows
+            val vertical = minOf((y - 160f) / 48f, (304f - y) / 24f).coerceIn(0f, 1f)
+            for (col in 0..cols) {
+                val x = col * chassis.width.toFloat() / cols
+                val horizontal = minOf((x - 490f) / 86f, (755f - x) / 62f).coerceIn(0f, 1f)
+                val offset = SWITCH_STRIP_SHIFT * horizontal * vertical
+                points[index++] = origin.x + (x + offset) * CHASSIS_SX * scale
+                points[index++] = origin.y + y * CHASSIS_SY * scale
+            }
+        }
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.drawBitmapMesh(chassis.asAndroidBitmap(), cols, rows, points, 0, null, 0, Tube.paint)
+        }
     }
 
     /**
@@ -739,7 +786,7 @@ internal object HopLowAngleStage {
         yOffsetPx: Float = 0f,
         crossinline block: DrawScope.() -> Unit,
     ) {
-        val normR = (discRadius / (LP_DISC_RX * scale)).coerceIn(0.1f, 1.05f) * 0.992f
+        val normR = (discRadius / (LP_DISC_RX * scale)).coerceIn(0.1f, 1.05f) * DISC_FIT
         val backDenom = 1f + LP_PERSP_K * normR
         val frontDenom = 1f - LP_PERSP_K * normR
         val topY = (-LP_PERSP_A * normR / backDenom) * scale
@@ -1361,34 +1408,112 @@ internal object HopLowAngleStage {
     private fun DrawScope.drawPivotedTonearm(scene: HopScene, pivotPx: Offset, armScale: Float) {
         val armBmp = scene.art.sprite("low-angle/arm.webp") ?: return
         val table = scene.table
+        val radius = table.armRadius
+        val blend = restBlend(radius)
+        val depth = armDepth(blend)
         val swingDeg = solveStylusAngle(
-            targetDeckUnits = table.armRadius,
+            targetDeckUnits = radius,
             isSingle = table.format == HopFormat.SINGLE,
             lpRadiusUnits = table.manifestLpRadius(),
             singleRadiusUnits = table.manifestSingleRadius(),
             armW = armBmp.width.toFloat(),
             armH = armBmp.height.toFloat(),
         )
-        val liftPx = -table.lift * 16f * armScale
         val w = armBmp.width * armScale
         val h = armBmp.height * armScale
         val anchorX = w * ARM_PIVOT_NORM_X
         val anchorY = h * ARM_PIVOT_NORM_Y
-        val topLeft = Offset(pivotPx.x - anchorX, pivotPx.y - anchorY + liftPx)
+        val topLeft = Offset(pivotPx.x - anchorX, pivotPx.y - anchorY)
+        val unit = armScale / (CHASSIS_SX * ARM_SCALE_MUL)
+        val dock = Offset(DOCK_X, DOCK_Y) * (unit * blend)
         val shadowOffset = (8f + table.lift * 18f) * armScale
-        withTransform({ rotate(swingDeg, pivotPx) }) {
-            drawImage(
-                armBmp, IntOffset.Zero, IntSize(armBmp.width, armBmp.height),
-                IntOffset((topLeft.x - 3f * armScale).roundToInt(), (topLeft.y + shadowOffset).roundToInt()),
-                IntSize(w.roundToInt(), h.roundToInt()),
-                alpha = if (table.lift < 0.2f) 0.44f else 0.28f,
-                colorFilter = ColorFilter.tint(Color.Black),
-            )
-            drawImage(
-                armBmp, IntOffset.Zero, IntSize(armBmp.width, armBmp.height),
-                IntOffset(topLeft.x.roundToInt(), topLeft.y.roundToInt()),
-                IntSize(w.roundToInt(), h.roundToInt()),
-            )
+        val rad = Math.toRadians(swingDeg.toDouble())
+        val collar = topLeft + Offset(204f, 218f) * armScale - pivotPx
+        val tip = Offset(w * ARM_STYLUS_NORM_X - anchorX, h * ARM_STYLUS_NORM_Y - anchorY)
+        val tipX = (tip.x * kotlin.math.cos(rad) - tip.y / depth * kotlin.math.sin(rad)).toFloat() * armWidthScale(blend)
+        val jointOffset = Offset(
+            (collar.x * kotlin.math.cos(rad) - collar.y / depth * kotlin.math.sin(rad)).toFloat() * armWidthScale(blend),
+            (collar.x * depth * kotlin.math.sin(rad) + collar.y * kotlin.math.cos(rad)).toFloat() *
+                armHeightScale(blend) * (1f - table.lift * 0.04f),
+        )
+        val joint = pivotPx + dock + jointOffset + Offset(0f, (jointOffset.x - tipX) * headSlope)
+        drawArmTube(pivotPx, joint, blend, unit, shadowOffset)
+        // Rotate in the arm's plane, then project back to the screen. A screen-space rotation
+        // rolls the cartridge as the arm swings out. Lift around the bearing so it stays seated.
+        withTransform({
+            translate(dock.x, dock.y - (pivotPx.x + tipX) * headSlope)
+            this@drawPivotedTonearm.drawContext.canvas.nativeCanvas.skew(0f, headSlope)
+            scale(armWidthScale(blend), armHeightScale(blend) * depth * (1f - table.lift * 0.04f), pivotPx)
+            rotate(swingDeg, pivotPx)
+            scale(1f, 1f / depth, pivotPx)
+        }) {
+            val left = topLeft.x.roundToInt()
+            val top = topLeft.y.roundToInt()
+            val extent = IntSize(w.roundToInt(), h.roundToInt())
+            fun paintArm() {
+                drawImage(
+                    armBmp, IntOffset.Zero, IntSize(armBmp.width, armBmp.height),
+                    IntOffset((left - 3f * armScale).roundToInt(), (top + shadowOffset).roundToInt()),
+                    extent, alpha = if (table.lift < 0.2f) 0.44f else 0.28f, colorFilter = ColorFilter.tint(Color.Black),
+                )
+                drawImage(armBmp, IntOffset.Zero, IntSize(armBmp.width, armBmp.height), IntOffset(left, top), extent)
+            }
+            // Retain the cartridge, knurled coupling and finger lift from the original sprite.
+            withTransform({
+                clipRect(topLeft.x + 222f * armScale, topLeft.y, topLeft.x + w,
+                    topLeft.y + 252f * armScale, ClipOp.Difference)
+            }) { paintArm() }
+        }
+    }
+
+    // Cross-section of polished tubing. Reuse the same narrow strip along the projected S bend.
+    private const val TUBE_STEPS = 32
+    private object Tube {
+        val vertices = FloatArray((TUBE_STEPS + 1) * 4)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+        val chrome = android.graphics.Bitmap.createBitmap(96, 64, android.graphics.Bitmap.Config.ARGB_8888).apply {
+            val colors = intArrayOf(0xFF403D3B.toInt(), 0xFF807B77.toInt(), 0xFF4A4846.toInt(), 0xFF686461.toInt(),
+                0xFFBDBAB8.toInt(), 0xFFF9F9F8.toInt(), 0xFFBEBAB6.toInt(), 0xFF827F7D.toInt(), 0xFF514F4D.toInt())
+            val fill = android.graphics.Paint().apply {
+                shader = android.graphics.LinearGradient(0f, 0f, 96f, 0f, colors, null, android.graphics.Shader.TileMode.CLAMP)
+            }
+            android.graphics.Canvas(this).drawRect(0f, 0f, 96f, 64f, fill)
+        }
+        val shadow = android.graphics.Paint().apply {
+            colorFilter = android.graphics.PorterDuffColorFilter(0x46000000, android.graphics.PorterDuff.Mode.SRC_IN)
+        }
+    }
+
+    private fun DrawScope.drawArmTube(pivot: Offset, joint: Offset, blend: Float, unit: Float, shadow: Float) {
+        // Only the curve moves. The bearing and the small black arm rest stay on the chassis.
+        val rest = pivot + Offset(125f, 128f) * unit
+        drawOval(Color(0x66000000), rest + Offset(-27f, 64f) * unit, Size(61f, 25f) * unit)
+        drawOval(Color(0xFF252321), rest + Offset(-24f, 60f) * unit, Size(48f, 21f) * unit)
+        drawLine(Color(0xFF222120), rest + Offset(0f, 25f) * unit, rest + Offset(0f, 72f) * unit, 17f * unit)
+        drawLine(Color(0xFFB6B2AA), rest + Offset(-3f, 25f) * unit, rest + Offset(-3f, 69f) * unit, 5f * unit)
+        drawArc(Color(0xFF282729), -12f, 204f, false, rest - Offset(32f, 32f) * unit,
+            Size(64f, 64f) * unit, style = Stroke(11f * unit))
+        val c1 = pivot + Offset(-275f + 249f * blend, 31f + 108f * blend) * unit
+        val c2 = joint + Offset(224f - 138f * blend, -62f - 71f * blend) * unit
+        val points = Tube.vertices
+        for (i in 0..TUBE_STEPS) {
+            val t = i.toFloat() / TUBE_STEPS
+            val u = 1f - t
+            val centre = pivot * (u * u * u) + c1 * (3f * u * u * t) + c2 * (3f * u * t * t) + joint * (t * t * t)
+            val tangent = (c1 - pivot) * (u * u) + (c2 - c1) * (2f * u * t) + (joint - c2) * (t * t)
+            val n = Offset(-tangent.y, tangent.x) * ((23f + t * 3f) * unit / tangent.getDistance().coerceAtLeast(0.001f))
+            points[i * 4] = centre.x - n.x
+            points[i * 4 + 1] = centre.y - n.y
+            points[i * 4 + 2] = centre.x + n.x
+            points[i * 4 + 3] = centre.y + n.y
+        }
+        drawCircle(Color(0xFF373533), 32f * unit, pivot)
+        drawIntoCanvas { canvas ->
+            canvas.nativeCanvas.withSave {
+                translate(0f, shadow)
+                drawBitmapMesh(Tube.chrome, 1, TUBE_STEPS, points, 0, null, 0, Tube.shadow)
+            }
+            canvas.nativeCanvas.drawBitmapMesh(Tube.chrome, 1, TUBE_STEPS, points, 0, null, 0, Tube.paint)
         }
     }
 
@@ -1396,9 +1521,8 @@ internal object HopLowAngleStage {
     private fun HopTurntable.manifestSingleRadius(): Float = 92f
 
     /**
-     * Exact monotonic binary-search inverse kinematics in projected elliptical record-plane space:
-     * maps any `targetDeckUnits` (199 rest .. 152 LP lead-in .. 63 LP run-out, or 87 .. 54.5 for 7-inch singles)
-     * to the exact rigid rotation angle where `arm.webp`'s diamond stylus tip touches that groove radius!
+     * Find the swing angle whose projected diamond tip reaches the requested radius.
+     * Both formats share the same mechanical stop outside the LP rim.
      */
     internal fun solveStylusAngle(
         targetDeckUnits: Float,
@@ -1408,23 +1532,30 @@ internal object HopLowAngleStage {
         armW: Float = 546f,
         armH: Float = 343f,
     ): Float {
-        // When parked on rest (r >= 186 units), swing cleanly clear off the platter onto the silver deck (-42 deg).
-        if (targetDeckUnits >= 186f) return -42f
         val chOx = SPINDLE_REF_X - CHASSIS_SPINDLE_X * CHASSIS_SX
         val chOy = SPINDLE_REF_Y - CHASSIS_SPINDLE_Y * CHASSIS_SY
         val pivotX = chOx + CHASSIS_GIMBAL_X * CHASSIS_SX + GIMBAL_SHIFT_X + 10f
         val pivotY = chOy + CHASSIS_GIMBAL_Y * CHASSIS_SY + GIMBAL_SHIFT_Y - 14f
         val recCx = SPINDLE_REF_X
         val recCy = SPINDLE_REF_Y + REC_OFFSET_Y
-        val discRx = if (isSingle) SINGLE_DISC_RX else LP_DISC_RX
-        val discRy = discRx * SQUASH_Y
-        val discUnits = if (isSingle) singleRadiusUnits else lpRadiusUnits
-        val targetNorm = targetDeckUnits / discUnits
+        // Both formats share one physical rest. Interpolate beyond the single's edge so a
+        // format change cannot move the parked arm or introduce a jump during cueing.
+        val targetRadius = when {
+            !isSingle || targetDeckUnits >= lpRadiusUnits -> LP_DISC_RX * targetDeckUnits / lpRadiusUnits
+            targetDeckUnits <= singleRadiusUnits -> SINGLE_DISC_RX * targetDeckUnits / singleRadiusUnits
+            else -> SINGLE_DISC_RX + (LP_DISC_RX - SINGLE_DISC_RX) *
+                (targetDeckUnits - singleRadiusUnits) / (lpRadiusUnits - singleRadiusUnits)
+        }
 
+        // Solve on the playing surface only. Beyond the edge the arm travels to the fixed rest.
+        val depth = armDepth(0f)
         val armS = CHASSIS_SX * ARM_SCALE_MUL
         val vx = (ARM_STYLUS_NORM_X - ARM_PIVOT_NORM_X) * armW * armS
-        val vy = (ARM_STYLUS_NORM_Y - ARM_PIVOT_NORM_Y) * armH * armS
+        val vy = (ARM_STYLUS_NORM_Y - ARM_PIVOT_NORM_Y) * armH * armS / depth
         val len = kotlin.math.hypot(vx.toDouble(), vy.toDouble())
+        val reachX = len
+        val reachY = len * depth
+        val target = targetRadius.coerceAtMost(LP_DISC_RX) * DISC_FIT / LP_DISC_RX
         val baseRad = kotlin.math.atan2(vy.toDouble(), vx.toDouble())
 
         // Across rot in [-42 deg .. +10 deg], stylus moves strictly inward (radius decreases monotonically).
@@ -1433,12 +1564,17 @@ internal object HopLowAngleStage {
         repeat(14) {
             val mid = (lo + hi) * 0.5
             val rad = baseRad + Math.toRadians(mid)
-            val sx = pivotX + len * kotlin.math.cos(rad)
-            val sy = pivotY + len * kotlin.math.sin(rad)
-            val rNorm = kotlin.math.hypot((sx - recCx) / discRx, (sy - recCy) / discRy)
-            if (rNorm > targetNorm) lo = mid else hi = mid
+            val sx = pivotX + reachX * kotlin.math.cos(rad)
+            val sy = pivotY + reachY * kotlin.math.sin(rad)
+            // Invert the same homography used by withPlatterPerspective, including rim inset.
+            val dy = (sy - recCy) / LP_PERSP_A
+            val radius = kotlin.math.hypot((sx - recCx) / LP_PERSP_W_MID, dy) / (1.0 + LP_PERSP_K * dy)
+            if (radius > target) lo = mid else hi = mid
         }
-        return ((lo + hi) * 0.5).toFloat()
+        val swing = ((lo + hi) * 0.5).toFloat()
+        if (targetDeckUnits <= lpRadiusUnits) return swing
+        val travel = (targetDeckUnits - lpRadiusUnits) / (199f - lpRadiusUnits)
+        return swing + (-29.33f - swing) * travel
     }
 
     private const val ARM_PIVOT_NORM_X = 0.885f
@@ -1468,7 +1604,7 @@ internal object HopLowAngleStage {
     }
 
     private fun coverFit(canvas: Size): Triple<Float, Float, Float> {
-        val s = maxOf(canvas.width / REF_W, canvas.height / REF_H)
-        return Triple(s, (canvas.width - REF_W * s) / 2f, (canvas.height - REF_H * s) / 2f)
+        val s = canvas.width / REF_W
+        return Triple(s, 0f, (canvas.height - REF_H * s) / 2f)
     }
 }

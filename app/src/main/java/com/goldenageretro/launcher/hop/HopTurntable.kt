@@ -183,6 +183,7 @@ internal class HopTurntable(
     private val platterPhase = HopPlatterPhase()
     private var heldFrame = 0.0
     private var armMoved = false
+    private var enteringSide = false
     private var landedAtNanos = 0L
     private var runoutStartTurns = 0.0
     private var runoutTicks = 0
@@ -379,7 +380,8 @@ internal class HopTurntable(
         engine.setStylusDown(true)
         playSfx(HopSound.NEEDLE_DROP)
         feel(HopFeel.NEEDLE_DROP)
-        armRadius = band.radiusAt(frame / total)
+        enteringSide = !armMoved && frame == 0.0 && playing.sideTrackIndex == 0 && armRadius == shape.dropRadius
+        if (!enteringSide) armRadius = band.radiusAt(frame / total)
         armMode = ArmMode.DOWN
         landedAtNanos = nowNanos
     }
@@ -389,7 +391,13 @@ internal class HopTurntable(
         if (total <= 0) return
         // The seek that put the stylus here is still on its way to the audio thread for a few milliseconds.
         if (nowNanos - landedAtNanos < SETTLE_NANOS) return
-        armRadius = grooveBand.radiusAt(state.position / total)
+        val progress = state.position / total
+        if (enteringSide && (state.touching || state.position >= sampleRate)) enteringSide = false
+        armRadius = if (enteringSide) {
+            grooveBand.enteringRadius(shape, progress, state.position / sampleRate.coerceAtLeast(1))
+        } else {
+            grooveBand.radiusAt(progress)
+        }
         if (state.touching) return
         val margin = sampleRate * END_MARGIN_SECONDS
         val ranOut = state.atEnd || (state.rate > 0 && state.position >= total - margin)
@@ -506,11 +514,21 @@ internal class HopTurntable(
     fun chooseFormat(next: HopFormat) {
         if (format == next) return
         val playing = armMode == ArmMode.DOWN
-        val progress = if (playing && totalFrames > 0) engine.state().position / totalFrames else 0.0
+        val progress = when {
+            playing && totalFrames > 0 -> engine.state().position / totalFrames
+            armMoved -> grooveBand.progressAt(armRadius)
+            else -> heldFrame / totalFrames.coerceAtLeast(1L)
+        }
         format = next
         platterRpm = recordRpm
         applyMode()
-        if (playing) armRadius = shape.radiusAt(progress) else if (armMode == ArmMode.CUED) armRadius = shape.leadIn
+        enteringSide = false
+        if (playing) armRadius = grooveBand.radiusAt(progress)
+        val cueing = armMode == ArmMode.TRAVEL && afterTravel != ArmMode.REST
+        if (armMode == ArmMode.CUED || armMode == ArmMode.LANDING || cueing) {
+            val nextRadius = if (!armMoved && heldFrame == 0.0) selectedCueRadius() else grooveBand.radiusAt(progress)
+            if (armMode == ArmMode.TRAVEL) travelTarget = nextRadius else armRadius = nextRadius
+        }
         click()
     }
 
@@ -572,7 +590,7 @@ internal class HopTurntable(
         playWhenReady = false
         if (armMode == ArmMode.DOWN || (motor && armMode != ArmMode.CUED)) {
             if (armMode == ArmMode.TRAVEL || armMode == ArmMode.LANDING) {
-                armRadius = grooveBand.outerRadius
+                armRadius = selectedCueRadius()
                 heldFrame = 0.0
                 armMoved = false
             } else {
@@ -615,6 +633,7 @@ internal class HopTurntable(
 
     fun seekFromPlayer(fraction: Float) {
         if (!fraction.isFinite() || totalFrames <= 0 || armMode !in listOf(ArmMode.DOWN, ArmMode.CUED)) return
+        enteringSide = false
         heldFrame = (totalFrames - 1).toDouble() * fraction.coerceIn(0f, 1f)
         armMoved = false
         engine.seekTo(heldFrame)
@@ -784,6 +803,7 @@ internal class HopTurntable(
     }
 
     private fun raiseStylus() {
+        enteringSide = false
         if (armMode != ArmMode.DOWN && armMode != ArmMode.RUNOUT) return
         if (armMode == ArmMode.DOWN) {
             heldFrame = engine.state().position
@@ -794,11 +814,13 @@ internal class HopTurntable(
         engine.setStylusDown(false)
     }
 
+    private fun selectedCueRadius() = grooveBand.cueRadius(shape, record?.sideTrackIndex ?: 0)
+
     private fun cueSelectedTrack(then: ArmMode) {
         // Metadata can change band boundaries during travel. Only a manual move may select a different track.
         armMoved = false
         heldFrame = 0.0
-        send(grooveBand.outerRadius, then)
+        send(selectedCueRadius(), then)
     }
 
     private fun send(radius: Float, then: ArmMode) {
@@ -934,6 +956,7 @@ internal class HopTurntable(
         deck.load { PcmDecoder.open(app, track.uri) }
         runMotor(true)
         applyMode()
+        enteringSide = false
         armRadius = grooveBand.outerRadius
         armMode = ArmMode.DOWN
         landedAtNanos = lastNanos

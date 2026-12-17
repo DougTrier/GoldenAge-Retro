@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.34.1.1 · build 45**. The [release notes](docs/releases/v1.34.1.1.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.34.1.1 · build 45.** See the [build 45 source notes](docs/releases/build45.md) for the floating music player, rotation fix, CD identification and Pocket Watch Music Edition.
+**Current source: Version 1.34.1.2 · build 46.** See the [build 46 source notes](docs/releases/build46.md) for turntable controls and close-up tonearm fixes.
 
 ## Explore the features
 

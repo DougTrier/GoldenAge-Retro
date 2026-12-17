@@ -1,6 +1,6 @@
 # Screen arrangement and controller focus
 
-**Applies to GoldenAge Retro 1.34.1.1 · build 45.**
+**Applies to GoldenAge Retro 1.34.1.2 · build 46.**
 
 Screen arrangement chooses where GoldenAge shows the Library, lower-screen Command Center decks (Library, BBS Smartmodem, Mechanical Typewriter, Time Machine Cockpit, Apps, Manual, Settings, plus Random Game, Collections, Discover, and Broadcast modal decks), companion details, and supported launches. If another app covers the companion display and stops `CompanionActivity`, interactive decks automatically fall back to the primary display until the companion screen resumes visibly (`onStart`/`onStop`). Controller focus chooses which screen receives the D-pad and buttons. Moving content or seeing it on a screen does not by itself mean that screen has controller focus. In full-screen game media (on either a single-screen handheld or a companion display), on-screen `◀` / `▶` controls, D-pad Left/Right and L1/R1 step through all available artwork, videos and manuals for the selected game without leaving full screen.
 

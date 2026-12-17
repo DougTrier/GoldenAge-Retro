@@ -144,7 +144,7 @@ def build_gate_specs(base_rev: str) -> list[GateSpec]:
             gate_id="GASS-ENG-BEHAVIOR",
             gass_tier="P1",
             reproducibility="B: deterministic gate",
-            summary="Behavioral JVM and SQLite checks including rotation, floating player reach after resize, screen restoration, NAS playback, Pocket Watch dates and CD timing",
+            summary="Behavioral JVM and SQLite checks including rotation, player resize, screen restoration, NAS playback, Pocket Watch, CD timing, pitch and lamp clearance, tonearm travel, needle landing and close-up Stop",
             command=(py, "-B", "scripts/check_gate_blind_behavior.py"),
         ),
     ]

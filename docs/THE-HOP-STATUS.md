@@ -405,6 +405,20 @@ Reuses GoldenAge Retro's proven SMB 3.1.1 security boundary and **Project Warp S
 - **Astra Independent Audit Remediations (`R01`–`R09`, Build `42` / `1.34.0.0`):** Incremented source identity to `1.34.0.0` / `versionCode = 42` preserving strict `UpdateAdmission` (`R01`); aligned in-app & Privacy disclosures and kept one-off **Scrape Art** / **Find Art** from mutating an opted-out online-art preference (`R02`); replaced filename-only offline matching with verified byte-size + SHA-256 content identity, collision disambiguation, and unique nonce-owned staging documents (`R03`); added `completed_gen` checkpoint certification so interrupted scans never carry forward unpruned rows (`R04`); wired immediate cancellable stream closure, per-lane `HopMultiLaneCanceller`, sidecar `CancellationException` propagation, and honest `Cancelling → Cancelled/CleanupFailed` terminal status (`R05`); surfaced explicit `Partial` folder-budget outcomes preserving last-complete scan metadata (`R06`); added aligned focusable Compose semantics & mechanical interlocks for drawn CD/Cassette controls (`R07`, `INV-HOP-A11Y-001`); hardened shared SMB Vault `Forget` to fail closed on unreadable Hop profile stores under `writeMutex` (`R08`); fixed Local Hub server-only save messaging (`rootId == null`) and added player-facing `manual.the_hop` offline manual guidance (`R09`); and extended `generate_invariants_index.py` to index all named `INV-HOP-*` invariants in `docs/INVARIANTS.md`.
 - **Explicitly Excluded from Current Qualification Pass:** Physical NAS reboot/disruption testing, 30-minute continuous thermal/battery soak testing, exhaustive 1 TB full-collection stress benchmarking, and physical testing outside the approved three-device matrix.
 
+## Turntable release qualification
+
+The behavioral gate requires passing tests for pitch placement, touch targets, draw order,
+close-up Stop, lamp clearance, cartridge alignment, lead-in placement and continuous arm travel on LPs and singles.
+
+On a dual-screen device, park the overhead arm and verify that the pitch slider clears its sweep.
+Tap both ends of the slider and reset it at the center. Swap displays and repeat the clearance check.
+On both a dual-screen and a single-screen handheld, open Close-up, flip the record, press Play,
+then Stop. Check that the bearing stays fixed, the cartridge clears the platter when parked,
+the needle stays in frame and the pitch and transport controls remain accessible in Overhead.
+Check that the rim clears the lamp before, during and after playback.
+At the start of each side, check that the needle drops between the lip and first groove.
+Select a later track and verify it goes straight to its own band. Check manual cue and resume separately.
+
 ## Pocket Watch release qualification
 
 The GASS behavioral gate runs the offline album and disc checks in HopPlayerTest. Missing or skipped

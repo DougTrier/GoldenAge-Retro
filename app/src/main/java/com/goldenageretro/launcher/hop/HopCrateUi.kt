@@ -411,7 +411,9 @@ internal fun HopVinylCloseUpOverlay(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CratePill(if (playing) "■ Stop" else "▶ Play", active = playing) { onDeckControl(HopControl.START) }
+        CratePill(if (playing) "■ Stop" else "▶ Play", active = playing) {
+            onDeckControl(if (playing) HopControl.STOP else HopControl.START)
+        }
         if (expanded) {
             CratePill(if (armRaised) "▼ Arm" else "▲ Arm", active = !armRaised) { onDeckControl(HopControl.CUE) }
             CratePill("↻ Flip $sideChar", active = table.record?.isSideB == true, onClick = onFlipVinylSide)

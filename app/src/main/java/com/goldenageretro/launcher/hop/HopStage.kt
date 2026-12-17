@@ -166,8 +166,8 @@ internal class HopLayout(val manifest: HopManifest, canvas: Size, val deckOnly: 
         const val LAMP_TOP = 340f
         const val CONE = 1.6f
         val DECK_ONLY_CONTROLS = listOf(HopControl.SPEED_33, HopControl.SPEED_45, HopControl.CUE, HopControl.START, HopControl.STOP, HopControl.PITCH)
-        /** Recessed horizontal brushed-metal Pitch ±8% strobe fader flush-mounted on the aluminum control plate (dual-screen mode). */
-        val DECK_PITCH_SLIDER = DeckRect(446f, 273f, 548f, 301f)
+        /** The clear strip between the RPM buttons and the transport labels is outside the parked arm's sweep. */
+        val DECK_PITCH_SLIDER = DeckRect(446f, 359f, 548f, 387f)
         val METERS = DeckRect(COLUMN_LEFT, 8f, COLUMN_LEFT + COLUMN_WIDTH, 111.3f)
         val PLATE = DeckRect(COLUMN_LEFT, 120f, COLUMN_LEFT + COLUMN_WIDTH, 184f)
         val SPEED_PANEL = DeckRect(COLUMN_LEFT, 194f, COLUMN_LEFT + 117.8f, 308f)
@@ -278,8 +278,8 @@ internal fun DrawScope.drawHopDeckOnly(scene: HopScene) {
     }
     drawPlatterStrobeAndSheen(scene)
     drawRecord(scene)
-    drawTonearm(scene)
     drawDeckPitchSlider(scene)
+    drawTonearm(scene)
     drawFocus(scene)
 }
 
