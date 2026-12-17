@@ -21,7 +21,7 @@ Deterministic structural counts generated directly from tracked public source fo
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
 | Source | Production source | 1,688 files, 316,698 lines | Tracked first-party `main`/`debug`/`release` |
-| Source | Public test source | 1,838 files, 360,640 lines | JVM 559, Android 1,279 |
+| Source | Public test source | 1,838 files, 360,644 lines | JVM 559, Android 1,279 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped (`tools/`) |
 | Source | Test-to-production ratio | 1.14x | Public test lines / first-party production lines |
 | Kotlin | Named declarations | 4,190 classes, 1,781 objects, 523 interfaces | Anonymous objects excluded |
