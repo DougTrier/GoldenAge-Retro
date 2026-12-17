@@ -318,6 +318,14 @@ class CompanionActivity : ComponentActivity() {
         applyCompanionNavigationBarPolicy()
         onBackPressedDispatcher.addCallback(this, restingBack)
         attach(bound)
+        // LIVE-07: Apply immersive system-bar policy immediately on creation as well as resume/focus so
+        // CompanionActivity on Thor Max bottom display doesn't show the Android navigation bar over Game Details.
+        window.decorView.post { applyCompanionNavigationBarPolicy() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        applyCompanionNavigationBarPolicy()
     }
 
     private fun applyCompanionNavigationBarPolicy() {
@@ -389,7 +397,12 @@ class CompanionActivity : ComponentActivity() {
         HapticFeedbackEngine.cancelPending()
         companionVisible = false
         renderings.keys.forEach { it.rendered = false }
-        firstRestingFocus?.let { it.refused = true; finish() }
+        // LIVE-01: Do not permanently mark entry.refused when Home/Recents/Sleep stops CompanionActivity
+        // before firstRestingFocus fires; finish cleanly so MainActivity resume can restore the resting deck.
+        firstRestingFocus?.let { bound ->
+            if (!bound.sourceAlive()) bound.refused = true
+            finish()
+        }
         firstRestingFocus = null
         super.onStop()
     }
@@ -472,6 +485,33 @@ class CompanionActivity : ComponentActivity() {
             // The Library's screen leaving inside this start is the game start's case (baseline 547): the return goes
             // once more with no screen named, to wherever Android has put the Library; any other refusal stands (559).
             startOnScreenThatRemains(context, intent, redirect ?: display.displayId, entry::start)
+        }
+
+        /** Brings an existing stopped resting Command Deck back onto its secondary display after Home/Recents/Sleep (LIVE-01). */
+        internal fun restoreRestingDeck(entry: CompanionEntry, activity: CompanionActivity) {
+            if (!entry.sourceAlive() || activity.isFinishing || activity.isDestroyed) return
+            try {
+                val manager = activity.getSystemService(android.app.ActivityManager::class.java) ?: return
+                val owned = manager.appTasks?.any {
+                    val info = it.taskInfo
+                    info?.taskId == activity.taskId &&
+                        info.baseActivity?.className == CompanionActivity::class.java.name
+                } == true
+                if (owned) {
+                    manager.moveTaskToFront(activity.taskId, 0)
+                    // Immediately return input focus to MainActivity on display 0 so D-pad controls stay active (LIVE-02).
+                    (entry.source.context as? MainActivity)?.let { main ->
+                        if (!main.isFinishing && !main.isDestroyed) {
+                            main.window.decorView.post {
+                                if (!main.isFinishing && !main.isDestroyed) {
+                                    CompanionEntries.refocusAfterTouch(main, activity, entry)
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (_: RuntimeException) {
+            }
         }
 
         /** One current external-launch return; never moves an external task or uses a remembered focus grant. */

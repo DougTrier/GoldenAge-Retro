@@ -49,6 +49,7 @@ internal class TransferHopLibraries(context: Context) {
                     .put("boundShare", p.boundShare)
                     .put("domain", p.domain)
                     .put("user", p.user)
+                    .put("endpointFingerprint", p.endpointFingerprint)
                     .put("sourceKind", p.sourceKind.name)
                     .put("enabled", p.enabled)
                     .put("availability", (avail[p.id]?.name ?: "UNKNOWN")),
@@ -118,6 +119,7 @@ internal class TransferHopLibraries(context: Context) {
 
             "browse" -> {
                 val profileId = (str("profileId", 120) ?: return badReq()).trim()
+                val browsedFingerprint = if (profileId.isNotEmpty()) manager.findProfile(profileId)?.endpointFingerprint.orEmpty() else ""
                 val res = if (profileId.isNotEmpty()) {
                     val share = str("share") ?: return badReq()
                     val sub = str("subfolder") ?: return badReq()
@@ -130,7 +132,11 @@ internal class TransferHopLibraries(context: Context) {
                     val secret = str("secret") ?: return badReq()
                     manager.browseUnregistered(host, path, user, domain, secret)
                 }
-                toResponse(res) { folders -> JSONObject().put("folders", JSONArray(folders)) }
+                toResponse(res) { folders ->
+                    JSONObject().put("folders", JSONArray(folders)).apply {
+                        if (browsedFingerprint.isNotEmpty()) put("endpointFingerprint", browsedFingerprint)
+                    }
+                }
             }
 
             "save_profile" -> {
@@ -197,7 +203,18 @@ internal class TransferHopLibraries(context: Context) {
                 val sub = str("subfolder") ?: return badReq()
                 val displayName = str("displayName", 120) ?: return badReq()
                 val recursive = optStrictBoolean(body, "recursive", default = true) ?: return badReq()
-                toResponse(manager.addFolderRoot(profId, share, sub, displayName, recursive, triggerScan = true)) { receipt ->
+                val expectedFp = str("endpointFingerprint", 512)?.takeIf { it.isNotEmpty() }
+                toResponse(
+                    manager.addFolderRoot(
+                        profileId = profId,
+                        share = share,
+                        subfolder = sub,
+                        displayName = displayName,
+                        recursive = recursive,
+                        triggerScan = true,
+                        expectedEndpointFingerprint = expectedFp,
+                    ),
+                ) { receipt ->
                     buildAddRootResponse(receipt)
                 }
             }

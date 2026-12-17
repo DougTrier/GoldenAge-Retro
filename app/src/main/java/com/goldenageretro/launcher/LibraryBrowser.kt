@@ -760,6 +760,14 @@ private fun LibraryBrowserRenderHost(
     )
     val scanRunning by ScanSession.running.collectAsState()
     val scanFinished by ScanSession.finished.collectAsState()
+    // LIVE-10: Auto-clear transient Library messages (e.g. "No games start with # here.") so stale banners never stick.
+    LaunchedEffect(ui.message) {
+        val currentMsg = ui.message
+        if (currentMsg != null) {
+            kotlinx.coroutines.delay(4_000L)
+            if (ui.message == currentMsg) vm.setMessage(null)
+        }
+    }
     LibraryBrowserEffectsHost(
         s = s, vm = vm, ui = ui, catalog = catalog, browseView = browseView, changes = changes, talk = talk,
         voice = voice, browseCurrent = browseCurrent, pageLoading = pageLoading, pageFailed = pageFailed,

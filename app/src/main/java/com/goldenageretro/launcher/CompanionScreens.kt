@@ -401,18 +401,24 @@ private fun companionActivity(display: Display, content: @Composable () -> Unit,
         recheckOpen = ::openWhenForeground
         val lifecycle = source.findViewTreeLifecycleOwner()?.lifecycle
         var restoreOnFocus = false
+        var stoppedWhileAway = false
         fun restoreLostDeck() {
             if (!restoreOnFocus || !source.hasWindowFocus()) return
             restoreOnFocus = false
             val library = source.display
-            if (entry.sourceAlive() && lifecycle?.currentState == Lifecycle.State.RESUMED &&
-                entry.activity.get() == null && !entry.rendered && !entry.refused &&
+            val liveActivity = entry.activity.get()?.takeIf { !it.isFinishing && !it.isDestroyed }
+            val canRestoreSurface = entry.sourceAlive() && lifecycle?.currentState == Lifecycle.State.RESUMED &&
                 display.isValid && display.state == Display.STATE_ON &&
                 library != null && library.isValid && library.displayId != entry.displayId &&
-                canOpen() && deckOwner?.localInputs?.isEmpty() == true) {
+                canOpen() && deckOwner?.localInputs?.isEmpty() == true
+            if (!canRestoreSurface) return
+            if (liveActivity == null && !entry.rendered) {
+                entry.refused = false
                 entry.restingReturnRequested = false
                 requested = false
                 openWhenForeground()
+            } else if (liveActivity != null && !entry.rendered && !interactive && touchable) {
+                CompanionActivity.restoreRestingDeck(entry, liveActivity)
             }
         }
         if (touchable && !interactive && deckOwner != null) {
@@ -425,6 +431,10 @@ private fun companionActivity(display: Display, content: @Composable () -> Unit,
         }
         val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener {
             if (it) {
+                if (stoppedWhileAway && touchable && !interactive) {
+                    stoppedWhileAway = false
+                    restoreOnFocus = true
+                }
                 restoreLostDeck()
                 openWhenForeground()
                 CompanionActivity.restoreInputFromSource(entry)
@@ -433,13 +443,26 @@ private fun companionActivity(display: Display, content: @Composable () -> Unit,
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
                 restoreOnFocus = false
-                entry.deckLostWhileStopped = false
+                if (event == Lifecycle.Event.ON_STOP && touchable && !interactive) {
+                    stoppedWhileAway = true
+                } else {
+                    entry.deckLostWhileStopped = false
+                }
             }
             if ((event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) && entry.sourceLaunchPending) {
                 entry.sourceLaunchPending = false
                 entry.sourceLaunchDeparted = true
             }
-            if (event == Lifecycle.Event.ON_START || event == Lifecycle.Event.ON_RESUME) openWhenForeground()
+            if (event == Lifecycle.Event.ON_START || event == Lifecycle.Event.ON_RESUME) {
+                if (event == Lifecycle.Event.ON_RESUME && stoppedWhileAway && touchable && !interactive) {
+                    restoreOnFocus = true
+                    if (source.hasWindowFocus()) {
+                        stoppedWhileAway = false
+                        restoreLostDeck()
+                    }
+                }
+                openWhenForeground()
+            }
         }
         source.viewTreeObserver.addOnWindowFocusChangeListener(focus)
         lifecycle?.addObserver(observer)

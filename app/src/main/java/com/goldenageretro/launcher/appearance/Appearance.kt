@@ -755,6 +755,34 @@ internal object Appearance {
 
     fun use(look: NamedLook): Boolean = commit(look.look)
 
+    /**
+     * All background-music song URIs currently referenced in Appearance (live setting + undo history) (X06).
+     * Throws if Appearance storage is unreadable so callers fail closed and retain persisted read grants.
+     */
+    fun referencedSongUris(context: Context): Set<String> = synchronized(lock) {
+        if (file == null) {
+            val target = KeptAtomicFile(java.io.File(context.applicationContext.filesDir, "appearance.json"))
+            if (target.baseFile.exists()) {
+                val json = WholeJson.obj(String(target.readFully(), Charsets.UTF_8))
+                val out = LinkedHashSet<String>()
+                json.optJSONObject("motionSound")?.optString("song")?.takeIf { it.isNotBlank() }?.let(out::add)
+                val hist = json.optJSONArray("history")
+                if (hist != null) {
+                    for (i in 0 until hist.length()) {
+                        hist.optJSONObject(i)?.optJSONObject("motionSound")?.optString("song")
+                            ?.takeIf { it.isNotBlank() }?.let(out::add)
+                    }
+                }
+                return@synchronized out
+            }
+        }
+        check(!fileUnreadable) { "Appearance file unreadable" }
+        val out = LinkedHashSet<String>()
+        motion.value?.song?.takeIf { it.isNotBlank() }?.let(out::add)
+        history.forEach { rev -> rev.motion?.song?.takeIf { it.isNotBlank() }?.let(out::add) }
+        out
+    }
+
     /** A labelled trial: shown at once, kept only on [keepTrial], dropped on [cancelTrial] or the next start. */
     fun startTrial(label: String, look: Look) = synchronized(lock) {
         retireWorkspaceTrial()

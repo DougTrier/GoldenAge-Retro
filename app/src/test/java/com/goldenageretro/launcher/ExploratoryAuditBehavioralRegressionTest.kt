@@ -105,7 +105,10 @@ class ExploratoryAuditBehavioralRegressionTest {
         val js = TransferPage.SCRIPT
         assertTrue("NAS browse increments monotonic revision", "var rev = ++nasBrowseRev" in js)
         assertTrue("NAS browse discards out-of-order replies", "if (rev !== nasBrowseRev || acctRev !== accountRev) return;" in js)
-        assertTrue("editing host/domain invalidates browse state", "['accountHost', 'accountDomain'].forEach" in js && "invalidateNasBrowse()" in js)
+        assertTrue(
+            "editing host/domain invalidates browse state",
+            "el('accountHost').oninput" in js && "el('accountDomain').oninput" in js && "invalidateNasBrowse()" in js,
+        )
         assertTrue("Use this folder verifies host matches browsed host", "el('accountHost').value.trim() !== nasBrowseHost" in js)
     }
 

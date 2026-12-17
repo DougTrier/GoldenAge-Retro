@@ -153,6 +153,13 @@ class MainActivity : ComponentActivity() {
         com.goldenageretro.bbs.android.BbsService.identity = {
             (com.goldenageretro.launcher.peer.KeystoreIdentity.create() as? com.goldenageretro.launcher.peer.IdentityRead.Ready)?.identity
         }
+        // X06: Preserve persisted SAF read grants shared between BBS file shares and Background Music / Appearance.
+        AndroidBbs.externalUriInUseCheck = { ctx, uriText ->
+            com.goldenageretro.launcher.appearance.BackgroundMusic.isUriStillReferenced(ctx, uriText)
+        }
+        com.goldenageretro.launcher.appearance.BackgroundMusic.externalUriInUseCheck = { ctx, uriText ->
+            AndroidBbs.isUriReferencedByBbs(ctx, uriText)
+        }
         if (arrival is IncomingNavigation.OpenBbsPage) openBbs.intValue++
         // ScreenScraper keeps a host's request to slow down across restarts; it sends nothing until it has that record.
         com.goldenageretro.launcher.scrape.ScreenScraperClient.configure(this)
@@ -551,6 +558,12 @@ class MainActivity : ComponentActivity() {
             applyNavigationBarPolicy(hasGamepadButtons)
             homeEntryTransfer?.consider()
             HomeEntries.focused(this)
+            // LIVE-02: Restore window view focus after returning from Home/Recents/Sleep so D-pad input never dead-zones.
+            window.decorView.post {
+                if (hasWindowFocus() && currentFocus == null && localDialogCount == 0) {
+                    window.decorView.requestFocus()
+                }
+            }
         }
         if (!hasFocus) { initialMainPlacement.retire(); retireRetry(); retireControllerQuestion() }
         else if (startup is PreparedStartup.Ready) initialMainPlacement.consider()

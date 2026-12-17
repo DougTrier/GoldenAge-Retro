@@ -52,11 +52,24 @@ internal data class ScrapedGame(val id: String?, val title: String?, val descrip
                 // Cleaned and bounded as a person's own edits are (baseline 1096): the answer's text has no limit of its own.
                 title = best(game.optJSONArray("noms").objects(), "region")?.optString("text")?.let(GameEdits::cleanTitle),
                 description = byLanguage(game.optJSONArray("synopsis").objects())?.optString("text")?.let(GameEdits::cleanDescription),
-                year = best(game.optJSONArray("dates").objects(), "region")?.optString("text")?.take(4)?.takeIf { it.length == 4 },
+                year = cleanYear(best(game.optJSONArray("dates").objects(), "region")?.optString("text")),
                 publisher = game.optJSONObject("editeur")?.optString("text")?.let(GameEdits::cleanTitle),
                 media = media,
                 genres = ScreenScraperGenres.read(game),
             )
+        }
+
+        /**
+         * Shared strict 4-digit release-year validator used during ScreenScraper parsing, affirmative evidence checks,
+         * and `details.json` merge (F16 / INV-FA-16) so malformed strings like `"unknown"`/`"unkn"` never overwrite valid years.
+         */
+        internal fun cleanYear(raw: String?): String? {
+            val trimmed = raw?.trim() ?: return null
+            if (trimmed.length < 4) return null
+            val prefix = trimmed.substring(0, 4)
+            if (prefix.any { it !in '0'..'9' }) return null
+            val numeric = prefix.toIntOrNull() ?: return null
+            return if (numeric in 1950..2100) prefix else null
         }
 
         private fun best(items: List<JSONObject>, key: String): JSONObject? =

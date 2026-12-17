@@ -115,7 +115,7 @@ el('service').onchange = function () {
   var own = el('service').value === 'Kick' || el('service').value === 'Custom';
   el('server').hidden = !own;
 };
-el('server').oninput = function () { streamRev++; streamReq++; el('sendKey').disabled = false; };
+el('server').oninput = function () { streamRev++; streamReq++; el('sendKey').disabled = false; resetStreamSecret(); };
 el('streamKey').oninput = function () { streamRev++; streamReq++; el('sendKey').disabled = false; };
 el('showKey').onclick = function () {
   var hidden = el('streamKey').type === 'password';
@@ -185,12 +185,24 @@ function clearAccount() {
   hideAccountSecret();
 }
 el('account').onchange = function () { accountRev++; accountReq++; el('sendAccount').disabled = false; el('findShares').disabled = false; invalidateNasBrowse(); clearAccount(); accountStatus(''); accountFields(); };
-['accountUser', 'accountSecret'].forEach(function (id) {
-  el(id).oninput = function () { accountRev++; accountReq++; el('sendAccount').disabled = false; if (el('account').value === 'nas') invalidateNasBrowse(); };
-});
-['accountHost', 'accountDomain'].forEach(function (id) {
-  el(id).oninput = function () { accountRev++; accountReq++; el('sendAccount').disabled = false; invalidateNasBrowse(); };
-});
+el('accountUser').oninput = function () {
+  accountRev++; accountReq++; el('sendAccount').disabled = false;
+  el('accountSecret').value = ''; hideAccountSecret();
+  if (el('account').value === 'nas') invalidateNasBrowse();
+};
+el('accountSecret').oninput = function () {
+  accountRev++; accountReq++; el('sendAccount').disabled = false;
+  if (el('account').value === 'nas') invalidateNasBrowse();
+};
+el('accountHost').oninput = function () {
+  accountRev++; accountReq++; el('sendAccount').disabled = false;
+  el('accountSecret').value = ''; hideAccountSecret();
+  invalidateNasBrowse();
+};
+el('accountDomain').oninput = function () {
+  accountRev++; accountReq++; el('sendAccount').disabled = false;
+  invalidateNasBrowse();
+};
 accountFields();
 el('showSecret').onclick = function () {
   var hidden = el('accountSecret').type === 'password';
@@ -377,7 +389,7 @@ function hopDoBrowse(path, profileId, minDepth) {
   hopPost(payload, function (o) {
     if (rev !== hopBrowseRev) return;
     if (o.folders) {
-      hopShowDirs({ profileId: targetProfileId, host: targetHost, path: targetPath, minDepth: targetMinDepth }, o.folders);
+      hopShowDirs({ profileId: targetProfileId, host: targetHost, path: targetPath, minDepth: targetMinDepth, endpointFingerprint: o.endpointFingerprint || '' }, o.folders);
       hopMsg('Select a folder or click Use This Folder.', 'ok');
     } else {
       hopResetBrowser();
@@ -495,7 +507,7 @@ if (el('hopUseFolder')) el('hopUseFolder').onclick = function () {
   }
   var active = hopBrowseState;
   if (active.profileId) {
-    hopPost({ action: 'add_root', profileId: active.profileId, share: active.path[0], subfolder: active.path.slice(1).join('/'), recursive: true }, function (o) {
+    hopPost({ action: 'add_root', profileId: active.profileId, share: active.path[0], subfolder: active.path.slice(1).join('/'), recursive: true, endpointFingerprint: active.endpointFingerprint || '' }, function (o) {
       hopResetBrowser();
       hopMsg(o.message || (o.ok ? 'Folder added.' : 'Failed.'), o.ok ? 'ok' : 'bad');
       loadHopLibraries();

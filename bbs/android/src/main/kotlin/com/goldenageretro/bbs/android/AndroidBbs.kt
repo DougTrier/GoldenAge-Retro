@@ -676,8 +676,36 @@ object AndroidBbs {
         }
 
     private fun release(context: Context, refs: Set<String>) = refs.forEach { ref ->
-        runCatching {
-            context.contentResolver.releasePersistableUriPermission(ref.toUri(), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        // X06: Preserve persisted read grants still referenced outside BBS (e.g. Appearance background music),
+        // failing closed (retaining the grant) if external ownership check throws.
+        val heldExternally = try {
+            externalUriInUseCheck?.invoke(context, ref) ?: false
+        } catch (_: Exception) {
+            true
+        }
+        if (!heldExternally) {
+            runCatching {
+                context.contentResolver.releasePersistableUriPermission(ref.toUri(), android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        }
+    }
+
+    /**
+     * Application-registered check invoked before BBS releases any persisted read grant (X06).
+     * Returning `true` (or throwing) keeps the persisted grant intact for other app features.
+     */
+    @Volatile
+    var externalUriInUseCheck: ((Context, String) -> Boolean)? = null
+
+    /**
+     * Whether BBS currently references [uriText] in any shared file area (X06).
+     * Fails closed (`true`) if BBS state cannot be inspected safely so another feature will not revoke BBS access.
+     */
+    fun isUriReferencedByBbs(context: Context, uriText: String): Boolean = synchronized(lock) {
+        try {
+            uriText in (BbsService.current?.state ?: state(context)).files.refs()
+        } catch (_: Exception) {
+            true
         }
     }
 

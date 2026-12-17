@@ -197,10 +197,9 @@ internal fun GameDetailsTimeMachineBanner(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 1.dp)
                     .background(fill, shape)
                     .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
-                    .padding(horizontal = 12.dp, vertical = if (wide) 5.dp else 3.dp),
+                    .padding(horizontal = 12.dp, vertical = if (wide) 6.dp else 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(if (wide) 10.dp else 8.dp),
             ) {
@@ -221,7 +220,7 @@ internal fun GameDetailsTimeMachineBanner(
                 }
                 Column(
                     Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Copy(
                         headline, theme, MetricRole.CAPTION,
@@ -231,7 +230,7 @@ internal fun GameDetailsTimeMachineBanner(
                     Copy(
                         subline, theme, MetricRole.CAPTION,
                         if (focused) ColorRole.TEXT else ColorRole.MUTED,
-                        maxLines = 1, scale = 0.84f,
+                        maxLines = 1, scale = 0.82f,
                     )
                 }
                 Box(Modifier.clearAndSetSemantics {}) {

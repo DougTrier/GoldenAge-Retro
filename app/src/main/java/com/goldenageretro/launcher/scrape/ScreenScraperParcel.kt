@@ -91,7 +91,7 @@ internal object ScreenScraperParcel {
     }
     fun game(input: Parcel): ScrapedGame {
         val id = optional(input); val title = optional(input); val description = optional(input, 32768)
-        val year = optional(input); val publisher = optional(input)
+        val year = ScrapedGame.cleanYear(optional(input)); val publisher = optional(input)
         val count = input.readInt(); check(count in 0..MediaKind.entries.size)
         val files = linkedMapOf<MediaKind, ScrapedFile>()
         repeat(count) {

@@ -118,6 +118,17 @@ internal data class HopNetworkProfile(
     val serverLabel: String
         get() = if (boundShare.isEmpty()) "\\\\$host" else "\\\\$host\\$boundShare"
 
+    /**
+     * Effective server/account/scope identity used to bind browsed folder selections to the exact endpoint
+     * viewed by the user (N04 / INV-5D-03). Cosmetic label/kind/enabled edits keep the same fingerprint,
+     * while host, port, user, domain, or boundShare edits change it and invalidate stale folder submissions.
+     */
+    val endpointFingerprint: String
+        get() = "${host.trim().lowercase(Locale.ROOT)}:$port|" +
+            "${user.trim().lowercase(Locale.ROOT)}|" +
+            "${domain.trim().lowercase(Locale.ROOT)}|" +
+            boundShare.trim().lowercase(Locale.ROOT)
+
     fun toNonSecretFieldMap(): Map<String, Any> = linkedMapOf(
         "id" to id,
         "smbShareId" to smbShareId,
@@ -898,6 +909,7 @@ internal object HopOwnershipTransitionCoordinator {
         writeRoots: (List<HopNetworkFolderRoot>) -> Unit,
         nextRootId: (List<String>) -> String,
         onCommittedRoots: (List<HopNetworkFolderRoot>) -> Unit,
+        expectedEndpointFingerprint: String? = null,
     ): HopNetworkOpResult<Pair<HopNetworkFolderRoot, Boolean>> = writeMutex.withLock {
         val liveProfiles = when (val p = readProfilesStrict()) {
             HopStoreRead.Unreadable -> return@withLock HopNetworkOpResult.Failed("store", "Could not read saved network profiles.")
@@ -906,6 +918,13 @@ internal object HopOwnershipTransitionCoordinator {
         }
         val profile = liveProfiles.firstOrNull { it.id == profileId }
             ?: return@withLock HopNetworkOpResult.Failed("not_found", "Connection profile no longer exists.")
+        val expectedFp = expectedEndpointFingerprint?.trim().orEmpty()
+        if (expectedFp.isNotEmpty() && profile.endpointFingerprint != expectedFp) {
+            return@withLock HopNetworkOpResult.Failed(
+                "stale_profile",
+                "Server settings changed since you browsed — browse again before adding this folder.",
+            )
+        }
         if (profile.boundShare.isNotEmpty() && !effectiveShare.equals(profile.boundShare, ignoreCase = true)) {
             return@withLock HopNetworkOpResult.Failed("entry", "This server profile is scoped to share '${profile.boundShare}'.")
         }
@@ -1460,12 +1479,14 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
      * than an empty list that would falsely authorize credential retirement.
      */
     private suspend fun checkGameLibraryShareUsage(smbShareId: String): GameLibraryShareUsage = try {
-        val prefix = NetworkShares.rootId(smbShareId)
+        val expectedAuthority = "${app.packageName}.ownedfolders"
         val folders = LibraryFolderSelection.open(app).foldersStrict() ?: return GameLibraryShareUsage.UNKNOWN
         val used = folders.any { folder ->
-            val loc = folder.location ?: return@any false
-            val docId = runCatching { DocumentsContract.getTreeDocumentId(loc.toUri()) }.getOrNull()
-            (docId != null && docId.startsWith(prefix)) || loc.contains(prefix)
+            SmbShares.isTreeLocationOwnedByShare(
+                location = folder.location,
+                shareId = smbShareId,
+                expectedAuthority = expectedAuthority,
+            )
         }
         if (used) GameLibraryShareUsage.USED else GameLibraryShareUsage.UNUSED
     } catch (cancelled: CancellationException) {
@@ -1540,6 +1561,7 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         displayName: String = "",
         recursive: Boolean = true,
         triggerScan: Boolean = true,
+        expectedEndpointFingerprint: String? = null,
     ): HopNetworkOpResult<HopFolderRootAddReceipt> = withContext(Dispatchers.IO) {
         val initialProfile = findProfile(profileId)
             ?: return@withContext HopNetworkOpResult.Failed("not_found", "Connection profile not found.")
@@ -1560,6 +1582,7 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
             writeRoots = { rootStore.writeAll(it) },
             nextRootId = { existingIds -> nextId("root", existingIds) },
             onCommittedRoots = { _roots.value = it },
+            expectedEndpointFingerprint = expectedEndpointFingerprint,
         )
         val (root, alreadyExisted) = when (added) {
             is HopNetworkOpResult.Ok -> added.value

@@ -105,12 +105,13 @@ SPDX-License-Identifier: Apache-2.0
     <string name="clear_confirm_now">Confirm clear</string>
     <string name="clear_confirm_cancel">Cancel</string>
     <string name="clear_done">Games database cleared. Your folders and settings are kept.</string>
-    <string name="clear_partial">Games database cleared, but some system fixes could not be updated. Use Undo to restore or try again.</string>
+    <string name="clear_partial">Games database cleared, but some system fixes (such as on disconnected folders) were kept. Reconnect and clear again, or use Undo.</string>
     <string name="clear_scan_active">A scan is still finishing. Try again in a moment.</string>
     <string name="clear_failed">The games database could not be cleared. Nothing was changed.</string>
     <string name="clear_undo">Undo</string>
     <string name="clear_undone">Games database restored.</string>
     <string name="clear_undone_partial">Games database and choices restored, except system fixes for removed or unavailable folders.</string>
+    <string name="clear_undo_expired">Nothing left to undo — a newer scan or change already replaced the last clear.</string>
     <string name="clear_undo_failed">Could not undo the last clear. Nothing was changed.</string>
     <string name="manual">Manual</string>
     <string name="settings">Settings</string>

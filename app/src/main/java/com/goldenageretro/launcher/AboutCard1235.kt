@@ -140,12 +140,14 @@ internal fun AboutCard1235(theme: Theme, onClose: () -> Unit,
         BoxWithConstraints(Modifier.fillMaxWidth().padding(gap), contentAlignment = Alignment.Center) {
             val textWidth = maxWidth / LocalDensity.current.fontScale.coerceAtLeast(1f)
             val twoColumns = textWidth >= TWO_COLUMNS
+            val compactHeight = maxHeight <= 620.dp
+            val rowGap = if (compactHeight) theme.tight() else gap
             Column(Modifier.widthIn(max = MAX_WIDTH).fillMaxWidth().themedSurface(theme)
                 .border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.ACCENT).copy(alpha = EDGE),
                     elementShape(theme, theme.element(ThemeElement.PANEL).round))
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = theme.metric(MetricRole.PADDING).dp, vertical = gap),
-                verticalArrangement = Arrangement.spacedBy(gap)) {
+                .padding(horizontal = theme.metric(MetricRole.PADDING).dp, vertical = rowGap),
+                verticalArrangement = Arrangement.spacedBy(rowGap)) {
                 // The marquee: the wordmark exactly as the header draws it with its maker, and on the right the
                 // version and Close, so Close is always in view without scrolling.
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,

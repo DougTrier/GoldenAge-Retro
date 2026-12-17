@@ -794,12 +794,9 @@ internal fun HopUpperDualScreen(
             onOpenAlbum = { openAlbumKey = it },
             onSelectTrack = onSelectTrack,
             onPlayTrack = onPlayTrack,
-            onExpandAlbum = { album ->
-                fullscreenStartVu = false
-                fullscreenAlbumKey = album.key
-            },
-            onCrateInspectingChanged = { fullWidthInspecting = it },
-            modifier = Modifier.weight(1f).fillMaxWidth(),
+            onExpandAlbum = { album -> fullscreenStartVu = false; fullscreenAlbumKey = album.key },
+            onChooseFolder = onChooseFolder, onOpenNetwork = onOpenNetwork,
+            onCrateInspectingChanged = { fullWidthInspecting = it }, modifier = Modifier.weight(1f).fillMaxWidth(),
         )
     }
 }
@@ -828,6 +825,8 @@ private fun HopDualImmersionBody(
     onSelectTrack: (Int) -> Unit,
     onPlayTrack: (HopTrack, Boolean) -> Unit,
     onExpandAlbum: (HopAlbum) -> Unit,
+    onChooseFolder: () -> Unit,
+    onOpenNetwork: () -> Unit,
     onCrateInspectingChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -879,6 +878,8 @@ private fun HopDualImmersionBody(
                     onPickTrack = onSelectTrack,
                     onPlayTrack = onPlayTrack,
                     onExpandAlbum = onExpandAlbum,
+                    onChooseFolder = onChooseFolder,
+                    onOpenNetwork = onOpenNetwork,
                     onCrateInspectingChanged = onCrateInspectingChanged,
                 )
             }
@@ -1022,11 +1023,12 @@ private fun HopCollapsibleControlDrawer(
             .padding(horizontal = if (large) 12.dp else 8.dp, vertical = if (large) 10.dp else 6.dp),
         verticalArrangement = Arrangement.spacedBy(if (large) 8.dp else 5.dp),
     ) {
-        // Row A: Player Selection & System Utilities (Home safely tucked inside drawer so you never exit accidentally!)
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
+        // Row A: Player Selection & System Utilities wrapped via FlowRow so nothing clips off-screen on 1240px Thor bottom (LIVE-03).
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalArrangement = Arrangement.spacedBy(if (large) 6.dp else 4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             BasicText(
                 "DECK",
@@ -1035,7 +1037,6 @@ private fun HopCollapsibleControlDrawer(
             CratePill("Vinyl", active = table.settings.deckMode == HopDeckMode.VINYL, large = large) { onSelectDeck(HopDeckMode.VINYL) }
             CratePill("CD", active = table.settings.deckMode == HopDeckMode.CD, large = large) { onSelectDeck(HopDeckMode.CD) }
             CratePill("Tape", active = table.settings.deckMode == HopDeckMode.TAPE, large = large) { onSelectDeck(HopDeckMode.TAPE) }
-            Spacer(Modifier.width(if (large) 6.dp else 2.dp))
             CratePill(
                 text = if (scrape.active) "🎨 Scraping ${scrape.done}/${scrape.total}…" else "🎨 Scrape Art",
                 active = scrape.active,
@@ -1068,11 +1069,12 @@ private fun HopCollapsibleControlDrawer(
             onCancel = { downloader.cancelDownloads() },
             onDismiss = { downloader.dismissBanner() },
         )
-        // Row B: Deck-Specific Options & Shelf View
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
+        // Row B: Deck-Specific Options & Shelf View wrapped via FlowRow so every view pill remains visible (LIVE-03).
+        androidx.compose.foundation.layout.FlowRow(
+            Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(gap),
+            verticalArrangement = Arrangement.spacedBy(if (large) 6.dp else 4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             BasicText(
                 "VIEW",
@@ -1185,8 +1187,13 @@ internal fun HopGiantVuTowerPanel(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val idlePrompt = when (table.settings.deckMode) {
+                    HopDeckMode.VINYL -> stringResource(R.string.hop_deck_idle)
+                    HopDeckMode.CD -> stringResource(R.string.hop_deck_idle_cd)
+                    HopDeckMode.TAPE -> stringResource(R.string.hop_deck_idle_tape)
+                }
                 BasicText(
-                    nowTitle.ifBlank { stringResource(R.string.hop_deck_idle) },
+                    nowTitle.ifBlank { idlePrompt },
                     Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1557,6 +1564,8 @@ private fun CrateBrowserBody(
         if (idx >= 0) onPickTrack(idx)
     },
     onExpandAlbum: ((HopAlbum) -> Unit)? = null,
+    onChooseFolder: (() -> Unit)? = null,
+    onOpenNetwork: (() -> Unit)? = null,
     onCrateInspectingChanged: (Boolean) -> Unit = {},
 ) {
     val albumsListState = rememberLazyListState()
@@ -1574,8 +1583,22 @@ private fun CrateBrowserBody(
             }
         }
         tracks.isEmpty() -> {
-            Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+            // LIVE-05: Direct Folder & Network actions in empty crate so first-time users never hit a dead end.
+            Column(
+                Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 BasicText(stringResource(R.string.hop_crate_empty), style = TextStyle(color = CrateCream, fontSize = 13.sp))
+                if (onChooseFolder != null || onOpenNetwork != null) {
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        onChooseFolder?.let { CratePill("Folder", active = true, large = largeSleeves, onClick = it) }
+                        onOpenNetwork?.let { CratePill("Network", active = false, large = largeSleeves, onClick = it) }
+                    }
+                }
             }
         }
         viewMode == CrateViewMode.TAPE_CASES && tapeMachine != null && art != null -> {

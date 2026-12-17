@@ -747,6 +747,7 @@ private fun NetworkBrowseSavedBody(
     val scope = rememberCoroutineScope()
     var curShare by remember { mutableStateOf(initialShare) }
     var curSub by remember { mutableStateOf(initialSubfolder) }
+    val browsedEndpointFingerprint = remember(profile.id, profile.endpointFingerprint) { profile.endpointFingerprint }
     var folders by remember { mutableStateOf<List<String>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -791,7 +792,16 @@ private fun NetworkBrowseSavedBody(
                 if (curShare.isNotEmpty()) {
                     Action("Add This Folder", theme, primary = true, compact = true) {
                         scope.launch {
-                            when (val res = manager.addFolderRoot(profile.id, curShare, curSub, recursive = true, triggerScan = true)) {
+                            when (
+                                val res = manager.addFolderRoot(
+                                    profileId = profile.id,
+                                    share = curShare,
+                                    subfolder = curSub,
+                                    recursive = true,
+                                    triggerScan = true,
+                                    expectedEndpointFingerprint = browsedEndpointFingerprint,
+                                )
+                            ) {
                                 is HopNetworkOpResult.Ok -> onFolderAdded(res.value.userMessage())
                                 is HopNetworkOpResult.Failed -> error = res.message
                             }

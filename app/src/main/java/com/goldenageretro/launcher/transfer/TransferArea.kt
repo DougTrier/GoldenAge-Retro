@@ -53,8 +53,8 @@ internal fun TransferLayout876(theme: Theme, area: TransferArea876, onArea: (Tra
 internal fun TransferInformation876(theme: Theme, state: Receiving) {
     when (state) {
         is Receiving.Open -> {
-            Copy(stringResource(R.string.transfer_open_line), theme)
-            Copy(state.address, theme, MetricRole.TITLE, ColorRole.ACCENT)
+            Copy(stringResource(R.string.transfer_open_line), theme, MetricRole.CAPTION)
+            Copy(state.address, theme, MetricRole.HEAD, ColorRole.ACCENT, maxLines = 1)
             if (state.locked) Copy(stringResource(R.string.transfer_locked), theme, color = ColorRole.ACCENT)
             else Copy(stringResource(R.string.transfer_code, state.code), theme, MetricRole.HEAD)
             Copy(stringResource(R.string.transfer_warning_line), theme, MetricRole.CAPTION, ColorRole.MUTED)

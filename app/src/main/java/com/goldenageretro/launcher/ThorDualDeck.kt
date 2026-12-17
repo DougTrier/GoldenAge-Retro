@@ -606,7 +606,7 @@ private fun LibraryLowerDeckPolishedBody(theme: Theme, state: LibraryDeckControl
             PlatformRow(
                 theme = theme,
                 name = stringResource(R.string.android_games_title),
-                games = state.androidCount,
+                games = state.androidCount ?: 0L,
                 selected = state.selectedView == DeckLibraryView.ANDROID,
                 modifier = Modifier.weight(1f),
                 accentKey = "android",

@@ -109,16 +109,38 @@ internal class ClearActionCoordinator(
     }
 }
 
+/** Single latest-operation status for [ClearDatabasePanel] so a failed/expired Undo never stays masked by prior Clear success (X04). */
+internal sealed interface ClearPanelBanner {
+    data class Clear(val result: LibraryClearResult) : ClearPanelBanner
+    data class Undo(val result: LibraryUndoResult) : ClearPanelBanner
+
+    companion object {
+        fun messageRes(banner: ClearPanelBanner): Int = when (banner) {
+            is Clear -> when (banner.result) {
+                LibraryClearResult.Cleared -> R.string.clear_done
+                LibraryClearResult.Partial -> R.string.clear_partial
+                LibraryClearResult.ScanActive -> R.string.clear_scan_active
+                LibraryClearResult.Failed -> R.string.clear_failed
+            }
+            is Undo -> when (banner.result) {
+                LibraryUndoResult.Restored -> R.string.clear_undone
+                is LibraryUndoResult.PartialRestored -> R.string.clear_undone_partial
+                LibraryUndoResult.NothingToUndo -> R.string.clear_undo_expired
+                LibraryUndoResult.Failed -> R.string.clear_undo_failed
+            }
+        }
+    }
+}
+
 /**
- * Settings › Advanced › Clear games database (IMPLEMENTATION-BASELINE-37, INV-FA-04, INV-FA-23). States exactly what is
- * removed and kept; only a 2-second hold (or explicit two-step accessibility confirmation) clears, and Undo stays until
- * the next scan starts. [stopScan] ends an unfinished scan first.
+ * Settings › Advanced › Clear games database (IMPLEMENTATION-BASELINE-37, INV-FA-04, INV-FA-23, X04). States exactly
+ * what is removed and kept; only a 2-second hold (or explicit two-step accessibility confirmation) clears, and Undo
+ * stays until the next scan starts. [stopScan] ends an unfinished scan first.
  */
 @Composable
 internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: suspend () -> Unit) {
     var forget by remember { mutableStateOf(false) }
-    var outcome by remember { mutableStateOf<LibraryClearResult?>(null) }
-    var undoOutcome by remember { mutableStateOf<LibraryUndoResult?>(null) }
+    var banner by remember { mutableStateOf<ClearPanelBanner?>(null) }
     var undoable by remember { mutableStateOf(false) }
     var revision by remember { mutableStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -130,12 +152,12 @@ internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: sus
     fun submitClear(snapshotForget: Boolean) {
         if (busy) return
         busy = true
-        undoOutcome = null
+        banner = null
         awaitingAccessibleConfirm = false
         scope.launch {
             try {
                 val result = coordinator.runClear(snapshotForget)
-                if (result != null) outcome = result
+                if (result != null) banner = ClearPanelBanner.Clear(result)
                 revision++
             } finally {
                 busy = false
@@ -169,15 +191,13 @@ internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: sus
             if (undoable && !busy) Action(stringResource(R.string.clear_undo), theme) {
                 if (busy) return@Action
                 busy = true
+                banner = null
                 awaitingAccessibleConfirm = false
                 scope.launch {
                     try {
                         val undone = coordinator.runUndoDetailed()
                         if (undone != null) {
-                            undoOutcome = undone
-                            if (undone == LibraryUndoResult.Restored || undone is LibraryUndoResult.PartialRestored) {
-                                outcome = null
-                            }
+                            banner = ClearPanelBanner.Undo(undone)
                         }
                         revision++
                     } finally {
@@ -193,17 +213,8 @@ internal fun ClearDatabasePanel(theme: Theme, clear: ClearChoices, stopScan: sus
                 Action(stringResource(R.string.clear_confirm_now), theme) { submitClear(forget) }
             }
         }
-        when (outcome) {
-            LibraryClearResult.Cleared -> Copy(stringResource(R.string.clear_done), theme, color = ColorRole.ACCENT)
-            LibraryClearResult.Partial -> Copy(stringResource(R.string.clear_partial), theme, color = ColorRole.ACCENT)
-            LibraryClearResult.ScanActive -> Copy(stringResource(R.string.clear_scan_active), theme, color = ColorRole.ACCENT)
-            LibraryClearResult.Failed -> Copy(stringResource(R.string.clear_failed), theme, color = ColorRole.ACCENT)
-            null -> when (undoOutcome) {
-                LibraryUndoResult.Restored -> Copy(stringResource(R.string.clear_undone), theme, color = ColorRole.ACCENT)
-                is LibraryUndoResult.PartialRestored -> Copy(stringResource(R.string.clear_undone_partial), theme, color = ColorRole.ACCENT)
-                LibraryUndoResult.Failed, LibraryUndoResult.NothingToUndo -> Copy(stringResource(R.string.clear_undo_failed), theme, color = ColorRole.ACCENT)
-                null -> Unit
-            }
+        banner?.let { latest ->
+            Copy(stringResource(ClearPanelBanner.messageRes(latest)), theme, color = ColorRole.ACCENT)
         }
     }
 }

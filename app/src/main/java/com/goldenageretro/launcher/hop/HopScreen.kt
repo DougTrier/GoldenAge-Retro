@@ -1429,6 +1429,7 @@ private fun HopSingleScreenStage(
             crateDrawerOpen = crateDrawerOpen,
             onControlFocus = onControlFocus,
             onPress = onPress,
+            onOpenNetwork = onOpenNetwork,
             onClose = onClose,
         )
     }
@@ -1463,6 +1464,7 @@ private fun HopSingleScreenVinylDeck(
     crateDrawerOpen: Boolean,
     onControlFocus: (HopControl) -> Unit,
     onPress: (HopControl) -> Unit,
+    onOpenNetwork: () -> Unit,
     onClose: () -> Unit,
 ) {
     val lastPlatterTap = remember { LongArray(1) }
@@ -1494,6 +1496,7 @@ private fun HopSingleScreenVinylDeck(
                 table.updateSettings(table.settings.copy(qualityMode = next))
             }
             CratePill("Crate", active = crateDrawerOpen) { onPress(HopControl.CRATE) }
+            CratePill("Network", active = false, onClick = onOpenNetwork)
             CratePill("Home", active = false, onClick = onClose)
         }
         HopZoomableStage(resetKey = HopDeckMode.VINYL, modifier = Modifier.weight(1f).fillMaxWidth()) {

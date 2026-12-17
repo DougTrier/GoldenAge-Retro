@@ -731,6 +731,62 @@ internal data class HopLocalCopyRecord(
     }
 }
 
+/** Three-valued verification result separating proven mismatch from transient/unknown provider reads (X02 / INV-5D-06). */
+internal enum class HopOfflineVerification {
+    Verified,
+    Disproved,
+    Inconclusive,
+}
+
+/** Result of reading and hashing a local document for offline copy verification (X02). */
+internal sealed interface HopLocalDigestRead {
+    data object Inconclusive : HopLocalDigestRead
+    data class Computed(val byteSize: Long, val sha256: String) : HopLocalDigestRead
+}
+
+/**
+ * Pure verification policy for persisted [HopLocalCopyRecord] entries (X02 / INV-5D-06).
+ * - Unknown provider size (`observedSize == null`), unreadable stamp (`!stampReadable`), or failed IO digest read
+ *   yields [HopOfflineVerification.Inconclusive] so the UI withholds the badge without destroying the persisted link.
+ * - Only a proven size, timestamp, or SHA-256 content mismatch yields [HopOfflineVerification.Disproved].
+ */
+internal object HopOfflineCopyVerifier {
+    fun evaluate(
+        rec: HopLocalCopyRecord,
+        observedSize: Long?,
+        observedMtimeMs: Long,
+        stampReadable: Boolean,
+        cachedSha: String?,
+        computeDigest: () -> HopLocalDigestRead,
+        onDigestVerified: (String) -> Unit = {},
+    ): HopOfflineVerification {
+        if (!rec.isContentVerified) return HopOfflineVerification.Disproved
+        if (!stampReadable) return HopOfflineVerification.Inconclusive
+        if (observedSize != null && observedSize != rec.byteSize) return HopOfflineVerification.Disproved
+        if (rec.localLastModifiedMs > 0L && observedMtimeMs > 0L && observedMtimeMs != rec.localLastModifiedMs) {
+            return HopOfflineVerification.Disproved
+        }
+        if (cachedSha != null) {
+            return if (cachedSha.equals(rec.sha256, ignoreCase = true)) {
+                HopOfflineVerification.Verified
+            } else {
+                HopOfflineVerification.Disproved
+            }
+        }
+        return when (val digest = computeDigest()) {
+            HopLocalDigestRead.Inconclusive -> HopOfflineVerification.Inconclusive
+            is HopLocalDigestRead.Computed -> {
+                if (digest.byteSize == rec.byteSize && digest.sha256.equals(rec.sha256, ignoreCase = true)) {
+                    onDigestVerified(digest.sha256)
+                    HopOfflineVerification.Verified
+                } else {
+                    HopOfflineVerification.Disproved
+                }
+            }
+        }
+    }
+}
+
 /**
  * Persistent atomic relationship store (`canonicalNetworkKey -> HopLocalCopyRecord`) surviving restarts & offline periods.
  *
@@ -886,6 +942,22 @@ internal class HopLocalCopyRegistry(
         val current = allRecords()
         if (corruptOrUnreadable) return false
         if (networkKey !in current) return true
+        val next = LinkedHashMap(current)
+        next.remove(networkKey)
+        return persistRecords(next)
+    }
+
+    /**
+     * Conditionally removes [networkKey] only if the persisted record still equals [expected] (X02 / INV-5D-06),
+     * preventing a stale background verifier from deleting a newer replacement download record.
+     */
+    @Synchronized
+    fun removeLinkIfMatches(networkKey: String, expected: HopLocalCopyRecord): Boolean {
+        if (networkKey.isBlank()) return false
+        val current = allRecords()
+        if (corruptOrUnreadable) return false
+        val existing = current[networkKey] ?: return true
+        if (existing != expected) return false
         val next = LinkedHashMap(current)
         next.remove(networkKey)
         return persistRecords(next)
@@ -1433,9 +1505,10 @@ internal class HopNetworkDownloader private constructor(context: Context) {
     }
 
     /**
-     * Off-UI-thread content & revision trust verification used during unified merge (`INV-GB-07`).
-     * Verifies tree scope, remote revision, local document existence/size/mtime, and session-cached SHA-256;
-     * invalidates swapped or altered local links so they never suppress the remote recording.
+     * Off-UI-thread content & revision trust verification used during unified merge (`INV-GB-07`, `X02`).
+     * Separates [HopOfflineVerification.Verified], [HopOfflineVerification.Disproved], and
+     * [HopOfflineVerification.Inconclusive] so an unknown provider size (`COLUMN_SIZE = null`) or transient
+     * read failure hides the badge for the current view WITHOUT deleting the persisted offline association.
      */
     fun verifyRecordForBrowse(
         rec: HopLocalCopyRecord,
@@ -1454,28 +1527,35 @@ internal class HopNetworkDownloader private constructor(context: Context) {
             return false
         }
         val localUri = runCatching { rec.localUri.toUri() }.getOrNull() ?: return false
-        val stamp = queryDocumentStamp(localUri) ?: return false
-        if (stamp.sizeBytes != rec.byteSize) {
-            val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(net)
-            registry.removeLink(netKey)
-            return false
-        }
-        if (rec.localLastModifiedMs > 0L && stamp.lastModifiedMs > 0L && stamp.lastModifiedMs != rec.localLastModifiedMs) {
-            val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(net)
-            registry.removeLink(netKey)
-            return false
-        }
-        val cacheKey = "${rec.localUri}|${stamp.sizeBytes}|${stamp.lastModifiedMs}"
-        val verifiedSha = synchronized(verifiedDigestCache) { verifiedDigestCache.get(cacheKey) }
-            ?: computeLocalSha256AndSizeBlocking(localUri)?.takeIf { it.first == rec.byteSize }?.second?.also { sha ->
-                synchronized(verifiedDigestCache) { verifiedDigestCache.put(cacheKey, sha) }
+        val stamp = queryDocumentStamp(localUri)
+        val cacheKey = stamp?.let { "${rec.localUri}|${it.sizeBytes ?: -1L}|${it.lastModifiedMs}" }
+        val outcome = HopOfflineCopyVerifier.evaluate(
+            rec = rec,
+            observedSize = stamp?.sizeBytes,
+            observedMtimeMs = stamp?.lastModifiedMs ?: 0L,
+            stampReadable = stamp != null,
+            cachedSha = cacheKey?.let { key -> synchronized(verifiedDigestCache) { verifiedDigestCache.get(key) } },
+            computeDigest = {
+                val computed = computeLocalSha256AndSizeBlocking(localUri)
+                if (computed == null) {
+                    HopLocalDigestRead.Inconclusive
+                } else {
+                    HopLocalDigestRead.Computed(computed.first, computed.second)
+                }
+            },
+            onDigestVerified = { sha ->
+                if (cacheKey != null) synchronized(verifiedDigestCache) { verifiedDigestCache.put(cacheKey, sha) }
+            },
+        )
+        return when (outcome) {
+            HopOfflineVerification.Verified -> true
+            HopOfflineVerification.Inconclusive -> false
+            HopOfflineVerification.Disproved -> {
+                val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(net)
+                registry.removeLinkIfMatches(netKey, rec)
+                false
             }
-        if (verifiedSha == null || !verifiedSha.equals(rec.sha256, ignoreCase = true)) {
-            val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(net)
-            registry.removeLink(netKey)
-            return false
         }
-        return true
     }
 
     fun cancelDownloads() {
@@ -1652,7 +1732,7 @@ internal class HopNetworkDownloader private constructor(context: Context) {
                 }
                 val netKey = HopUnifiedLibraryMerger.canonicalDownloadKey(track)
                 val remoteStamp = queryRemoteFileStamp(track.uri, track.sourceLastModifiedMs)
-                val expectedSize = remoteStamp.sizeBytes
+                val expectedSize = remoteStamp.sizeBytes ?: 0L
                 if (expectedSize <= 0L) {
                     if (firstFailedMsg == null) firstFailedMsg = "Could not verify remote file size for ${track.title}."
                     failedTitles.add(track.title)
@@ -1789,24 +1869,24 @@ internal class HopNetworkDownloader private constructor(context: Context) {
     ): HopLocalCopyRecord? {
         val rec = registry.recordForKey(netKey) ?: return null
         if (!rec.isContentVerified || !rec.belongsToTree(destTreeUri)) {
-            if (!rec.isContentVerified) registry.removeLink(netKey)
+            if (!rec.isContentVerified) registry.removeLinkIfMatches(netKey, rec)
             return null
         }
         if (expectedRemoteSize > 0L && rec.byteSize != expectedRemoteSize) {
-            registry.removeLink(netKey)
+            registry.removeLinkIfMatches(netKey, rec)
             return null
         }
         if (expectedRemoteMtimeMs > 0L && (rec.remoteMtimeMs <= 0L || rec.remoteMtimeMs != expectedRemoteMtimeMs)) {
-            registry.removeLink(netKey)
+            registry.removeLinkIfMatches(netKey, rec)
             return null
         }
         val uri = runCatching { rec.localUri.toUri() }.getOrNull() ?: run {
-            registry.removeLink(netKey)
+            registry.removeLinkIfMatches(netKey, rec)
             return null
         }
-        val actualHash = computeLocalSha256AndSize(uri)
-        if (actualHash == null || actualHash.first != rec.byteSize || !actualHash.second.equals(rec.sha256, ignoreCase = true)) {
-            registry.removeLink(netKey)
+        val actualHash = computeLocalSha256AndSize(uri) ?: return null
+        if (actualHash.first != rec.byteSize || !actualHash.second.equals(rec.sha256, ignoreCase = true)) {
+            registry.removeLinkIfMatches(netKey, rec)
             return null
         }
         return rec
@@ -1877,7 +1957,7 @@ internal class HopNetworkDownloader private constructor(context: Context) {
 
     private data class RecordedLinkResult(val localTrack: HopTrack, val linkPersisted: Boolean)
 
-    private data class DocumentStamp(val sizeBytes: Long, val lastModifiedMs: Long)
+    private data class DocumentStamp(val sizeBytes: Long?, val lastModifiedMs: Long)
 
     private fun recordLocalTrackLink(
         destFolder: Uri,
@@ -1934,7 +2014,8 @@ internal class HopNetworkDownloader private constructor(context: Context) {
         )
         app.contentResolver.query(uri, cols, null, null, null)?.use { c ->
             if (!c.moveToFirst()) return@use null
-            val sz = if (!c.isNull(0)) c.getLong(0).coerceAtLeast(0L) else 0L
+            // Preserve unknown size as null (X02): DocumentsContract explicitly allows null COLUMN_SIZE.
+            val sz = if (!c.isNull(0)) c.getLong(0).takeIf { it >= 0L } else null
             val lm = if (!c.isNull(1)) c.getLong(1).coerceAtLeast(0L) else 0L
             DocumentStamp(sz, lm)
         }
@@ -1943,9 +2024,10 @@ internal class HopNetworkDownloader private constructor(context: Context) {
     /** Queries remote byte size and revision timestamp via provider metadata, falling back to `statSize`. */
     private fun queryRemoteFileStamp(uri: Uri, fallbackMtimeMs: Long): DocumentStamp {
         val queried = queryDocumentStamp(uri)
-        if (queried != null && queried.sizeBytes > 0L) {
+        val queriedSize = queried?.sizeBytes ?: 0L
+        if (queried != null && queriedSize > 0L) {
             return DocumentStamp(
-                sizeBytes = queried.sizeBytes,
+                sizeBytes = queriedSize,
                 lastModifiedMs = queried.lastModifiedMs.takeIf { it > 0L } ?: fallbackMtimeMs,
             )
         }

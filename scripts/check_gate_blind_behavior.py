@@ -338,11 +338,26 @@ def verify_sqlite_library_clear_coalescing() -> None:
             (row[0], row[0]),
         )
         db.execute("UPDATE library_clear SET undone=1 WHERE clearId=?", (row[0],))
+        # X05: Verify bounded snapshot retirement deletes consumed rows in FK-safe order (children before parent).
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("DELETE FROM library_clear_game_state WHERE clearId IN (SELECT clearId FROM library_clear WHERE undone=1)")
+        db.execute("DELETE FROM library_clear_mapping WHERE clearId IN (SELECT clearId FROM library_clear WHERE undone=1)")
+        db.execute("DELETE FROM library_clear WHERE undone=1")
         restored_head = db.execute("SELECT buildId, revision FROM library_projection_head WHERE sourceKind='local_library'").fetchone()
         restored_fav = db.execute("SELECT favorite FROM library_game_state WHERE gameId='g'").fetchone()
-        if restored_head != ("A", 1) or restored_fav != (1,):
-            raise AssertionError(f"INV-FA-02 FAIL: Undo after {sequence} yielded head={restored_head} fav={restored_fav}")
+        leftover_clear = db.execute("SELECT count(*) FROM library_clear").fetchone()[0]
+        leftover_state = db.execute("SELECT count(*) FROM library_clear_game_state").fetchone()[0]
+        if restored_head != ("A", 1) or restored_fav != (1,) or leftover_clear != 0 or leftover_state != 0:
+            raise AssertionError(
+                f"INV-FA-02/X05 FAIL: Undo after {sequence} yielded head={restored_head} fav={restored_fav} leftovers=({leftover_clear},{leftover_state})"
+            )
         db.close()
+
+    # X03: Verify LibraryClear checks temporary_unavailable roots for retained active mappings so Clear reports Partial.
+    if "r.availability='temporary_unavailable'" not in src:
+        raise AssertionError("X03 FAIL: LibraryClear.forgetFixesInTransaction must detect retained active mappings on temporary_unavailable roots")
+    if "DELETE FROM library_clear_game_state WHERE clearId IN (SELECT clearId FROM library_clear WHERE undone=1)" not in src:
+        raise AssertionError("X05 FAIL: LibraryClear must retire expired undone snapshots in FK-safe order")
 
 
 def _resolve_build_env() -> dict[str, str]:
@@ -549,11 +564,13 @@ const hopDoBrowse = globalThis.__hopDoBrowse;
   el('findShares').onclick();
   assert.strictEqual(el('findShares').disabled, true);
   el('accountHost').value = 'beta'; el('accountHost').oninput();
+  assert.strictEqual(el('accountSecret').value, '', 'X08: changing NAS host must clear alpha password');
   assert.strictEqual(el('nasBrowser').hidden, true, 'F12: stale browser hidden on host edit');
   assert.strictEqual(el('findShares').disabled, false, 'F12: Browse button must re-enable after host edit');
   replyNext({ folders: ['StaleAlpha'] });
   await flush(); await flush();
   assert.strictEqual(el('findShares').disabled, false, 'F12: Browse stays enabled after stale reply settles');
+  el('accountSecret').value = 'pw2'; el('accountSecret').oninput();
   el('findShares').onclick();
   assert.strictEqual(pending.length, 1, 'F12: second Browse lookup for beta starts cleanly');
   assert.strictEqual(pending[0].body.host, 'beta');
@@ -597,7 +614,30 @@ const hopDoBrowse = globalThis.__hopDoBrowse;
   assert.strictEqual(el('hopName').value, 'Beta NAS', 'N07: earlier save MUST NOT wipe newer hopName draft');
   assert.strictEqual(el('hopList').children.length, 1, 'F10: orphan root section MUST render even with zero profiles');
 
-  console.log('NODE_REPLAY_OK:8');
+  // X08: Changing NAS host clears typed accountSecret; changing Custom stream server clears typed streamKey
+  el('account').value = 'nas'; el('account').onchange();
+  el('accountHost').value = 'alpha'; el('accountHost').oninput();
+  el('accountUser').value = 'demo'; el('accountUser').oninput();
+  el('accountSecret').value = 'DUMMY_SECRET_A'; el('accountSecret').oninput();
+  el('accountHost').value = 'beta'; el('accountHost').oninput();
+  assert.strictEqual(el('accountSecret').value, '', 'X08: changing NAS host MUST clear typed accountSecret');
+  el('service').value = 'Custom'; el('service').onchange();
+  el('server').value = 'rtmps://alpha.invalid/live'; el('server').oninput();
+  el('streamKey').value = 'DUMMY_KEY_B'; el('streamKey').oninput();
+  el('server').value = 'rtmps://beta.invalid/live'; el('server').oninput();
+  assert.strictEqual(el('streamKey').value, '', 'X08: changing Custom stream server MUST clear typed streamKey');
+
+  // N04: Saved Hop browse captures endpointFingerprint and includes it in add_root
+  hopDoBrowse(['Music', 'Jazz'], 'p1', 0);
+  replyNext({ folders: [], endpointFingerprint: 'alpha:445|u||' });
+  await flush(); await flush();
+  el('hopUseFolder').onclick();
+  assert.strictEqual(pending.length, 1);
+  assert.strictEqual(pending[0].body.endpointFingerprint, 'alpha:445|u||', 'N04: add_root MUST carry browsed endpointFingerprint');
+  replyNext({ ok: true });
+  await flush(); await flush();
+
+  console.log('NODE_REPLAY_OK:10');
 })().catch((err) => { console.error(err); process.exit(1); });
 """
     proc = subprocess.run(
@@ -610,11 +650,11 @@ const hopDoBrowse = globalThis.__hopDoBrowse;
         errors="replace",
         timeout=30,
     )
-    if proc.returncode != 0 or "NODE_REPLAY_OK:8" not in proc.stdout:
+    if proc.returncode != 0 or "NODE_REPLAY_OK:10" not in proc.stdout:
         raise AssertionError(
             f"Node.js Local Hub JS behavioral replay failed (exit {proc.returncode}):\n{proc.stdout}\n{proc.stderr}"
         )
-    return 8
+    return 10
 
 
 def _verify_junit_receipt(xml_path: Path, required_prefixes: list[str]) -> int:
@@ -680,7 +720,8 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
     fa_app = _verify_junit_receipt(
         FA_APP_JUNIT_XML,
         [f"fa{i:02d}_" for i in (4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 20, 21, 22, 23)]
-        + [f"fd{i:02d}_" for i in (2, 3, 4, 5, 6, 7, 8, 11, 12)],
+        + [f"fd{i:02d}_" for i in (2, 3, 4, 5, 6, 7, 8, 11, 12)]
+        + ["x01_", "x02_", "x07_"],
     )
     fa_persist = _verify_junit_receipt(FA_PERSIST_JUNIT_XML, ["fa01_", "fa02_"])
     fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_", "fd09_"])
@@ -699,12 +740,12 @@ def main(argv: list[str] | None = None) -> int:
     verify_sqlite_library_clear_coalescing()
     node_checks = verify_node_browser_handlers()
     if args.sqlite_only:
-        print(f"PASS SQLite (S-12, S-13, S4, LibraryClear) + {node_checks}/8 Node.js JS behavioral replays")
+        print(f"PASS SQLite (S-12, S-13, S4, LibraryClear) + {node_checks}/10 Node.js JS behavioral replays")
         return 0
     gb_executed, ex_executed, fa_executed = run_jvm_behavioral_suite()
     print(
         f"PASS behavioral gate: {gb_executed}/20 INV-GB + {ex_executed}/12 INV-EX + {fa_executed} INV-FA/5D JVM tests + "
-        f"SQLite (S-12, S-13, S4, LibraryClear) + {node_checks}/8 Node.js JS replays verified, 0 failures, 0 skipped"
+        f"SQLite (S-12, S-13, S4, LibraryClear) + {node_checks}/10 Node.js JS replays verified, 0 failures, 0 skipped"
     )
     return 0
 

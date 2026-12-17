@@ -23,6 +23,7 @@ import android.os.storage.StorageManager
 import android.system.ErrnoException
 import android.system.OsConstants
 import android.util.AtomicFile
+import androidx.core.net.toUri
 import com.goldenageretro.launcher.BuildConfig
 import com.goldenageretro.launcher.keys.PendingKeyRemovals
 import com.goldenageretro.launcher.keys.UserKeyLogin
@@ -701,6 +702,74 @@ internal class SmbShares private constructor(context: Context,
         /** A server name or address the vault can bind a sign-in to; never a path, port or user part. */
         fun validHost(host: String): Boolean = host.isNotEmpty() && host.length <= 253 &&
             ProviderOrigin.parse("https://${host.lowercase(java.util.Locale.ROOT)}") != null
+
+        /**
+         * Determines whether a persisted SAF tree [location] URI belongs to SMB [shareId] (X01 / INV-5D-05).
+         * Decodes Android's percent-encoded `/tree/<docId>` segment (`smb-<id>%3A...`) so both encoded SAF grants
+         * and unencoded forms resolve identically on Android and JVM tests, while verifying exact provider authority
+         * (when supplied) and exact `smb-<id>:` prefix boundaries.
+         */
+        fun isTreeLocationOwnedByShare(
+            location: String?,
+            shareId: String,
+            expectedAuthority: String? = null,
+        ): Boolean {
+            val raw = location?.trim().orEmpty()
+            if (raw.isEmpty() || shareId.isBlank()) return false
+            val prefix = NetworkShares.rootId(shareId)
+            val authority = extractContentAuthority(raw)
+            if (!expectedAuthority.isNullOrBlank() && authority != null && !authority.equals(expectedAuthority, ignoreCase = true)) {
+                return false
+            }
+            val androidDocId = runCatching {
+                android.provider.DocumentsContract.getTreeDocumentId(raw.toUri())
+            }.getOrNull()
+            if (androidDocId != null) {
+                return androidDocId.startsWith(prefix)
+            }
+            val decodedTreeId = extractDecodedTreeDocumentId(raw) ?: return false
+            return decodedTreeId.startsWith(prefix)
+        }
+
+        private fun extractContentAuthority(uriText: String): String? {
+            if (!uriText.startsWith("content://", ignoreCase = true)) return null
+            val rest = uriText.substring("content://".length)
+            val slash = rest.indexOf('/')
+            val auth = if (slash >= 0) rest.substring(0, slash) else rest
+            return auth.takeIf { it.isNotEmpty() }
+        }
+
+        private fun extractDecodedTreeDocumentId(uriText: String): String? {
+            val marker = "/tree/"
+            val idx = uriText.indexOf(marker)
+            if (idx < 0) return null
+            val after = uriText.substring(idx + marker.length)
+            val end = after.indexOfFirst { it == '/' || it == '?' || it == '#' }
+            val segment = if (end >= 0) after.substring(0, end) else after
+            if (segment.isEmpty()) return null
+            return percentDecodeUtf8(segment)
+        }
+
+        private fun percentDecodeUtf8(encoded: String): String? {
+            val out = java.io.ByteArrayOutputStream(encoded.length)
+            var i = 0
+            while (i < encoded.length) {
+                val c = encoded[i]
+                if (c == '%') {
+                    if (i + 2 >= encoded.length) return null
+                    val hi = Character.digit(encoded[i + 1], 16)
+                    val lo = Character.digit(encoded[i + 2], 16)
+                    if (hi < 0 || lo < 0) return null
+                    out.write((hi shl 4) or lo)
+                    i += 3
+                } else {
+                    val bytes = c.toString().toByteArray(Charsets.UTF_8)
+                    out.write(bytes, 0, bytes.size)
+                    i++
+                }
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
     }
 }
 

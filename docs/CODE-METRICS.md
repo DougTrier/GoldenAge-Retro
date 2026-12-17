@@ -2,12 +2,12 @@
 
 Updated: 2026-12-16 (Version 1.34.0.0 · build 42; generated via `scripts/generate_code_metrics.py`)
 
-**Application source: 313,085 lines.**
+**Application source: 313,769 lines.**
 
 | Language | Lines | Percentage |
 | --- | ---: | ---: |
-| Kotlin | 303,670 | 96.99% |
-| XML | 7,197 | 2.30% |
+| Kotlin | 304,351 | 97.00% |
+| XML | 7,200 | 2.29% |
 | JavaScript | 1,586 | 0.51% |
 | CSS | 533 | 0.17% |
 | HTML | 99 | 0.03% |
@@ -20,18 +20,18 @@ Deterministic structural counts generated directly from tracked public source fo
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
-| Source | Production source | 1,672 files, 313,085 lines | Tracked first-party `main`/`debug`/`release` |
-| Source | Public test source | 1,836 files, 359,646 lines | JVM 557, Android 1,279 |
+| Source | Production source | 1,672 files, 313,769 lines | Tracked first-party `main`/`debug`/`release` |
+| Source | Public test source | 1,836 files, 359,824 lines | JVM 557, Android 1,279 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped (`tools/`) |
 | Source | Test-to-production ratio | 1.15x | Public test lines / first-party production lines |
-| Kotlin | Named declarations | 4,157 classes, 1,772 objects, 521 interfaces | Anonymous objects excluded |
+| Kotlin | Named declarations | 4,162 classes, 1,774 objects, 523 interfaces | Anonymous objects excluded |
 | Kotlin | Composable functions | 1,331 | `@Composable` annotations in production Kotlin |
 | Modules | Gradle modules | 12 total | 9 first-party, 1 source-derived (`:core:sqlite`), 2 diagnostic |
 | Modules | Android-kind modules | 6 | Production Android modules (`com.android.*` plugins) |
 | Persistence | Room database | version 74 | `StoreDatabase`; 143 `@Entity`, 1 `@Dao`, 74 exported schemas |
 | Persistence | Registered migrations | 73 | Explicit `Migration(...)` definitions in `core/persistence` |
 | Invariants | Publicly referenced invariants | 689 unique IDs | Indexed with clickable file links in [docs/INVARIANTS.md](INVARIANTS.md) |
-| Tests | Public declared `@Test` methods | 12,263 total | JVM 4,365 (run in CI; ~30 environment-gated `assumeTrue` skips), Android 7,898 (CI runs an API 34 emulator smoke subset) |
+| Tests | Public declared `@Test` methods | 12,266 total | JVM 4,368 (run in CI; ~30 environment-gated `assumeTrue` skips), Android 7,898 (CI runs an API 34 emulator smoke subset) |
 | Tests | Security & attack subsets | 862 security, 50 attack/abuse | Overlap with public declared tests [1] |
 | Platform | Android API range | API 30..37 | `minSdk`..`targetSdk` declared in `app/build.gradle.kts` |
 | Platform | Platform table | 138 entries | Distinct literal IDs ([table](critical/PLATFORM-TABLE.md)) |

@@ -235,7 +235,7 @@ internal object ScreenScraperClient {
             ?.sourceIds?.isNotEmpty() == true
         return game.title != null ||
             game.description != null ||
-            game.year != null ||
+            ScrapedGame.cleanYear(game.year) != null ||
             game.publisher != null ||
             game.media.isNotEmpty() ||
             hasUsableGenres
@@ -255,8 +255,7 @@ internal object ScreenScraperClient {
         val hasTitle = (jeu["noms"] as? List<*>)?.any { ((it as? Map<*, *>)?.get("text") as? String)?.isNotBlank() == true } == true
         val hasSynopsis = (jeu["synopsis"] as? List<*>)?.any { ((it as? Map<*, *>)?.get("text") as? String)?.isNotBlank() == true } == true
         val hasDates = (jeu["dates"] as? List<*>)?.any {
-            val txt = (it as? Map<*, *>)?.get("text") as? String
-            txt != null && txt.trim().take(4).toIntOrNull() in 1950..2100
+            ScrapedGame.cleanYear((it as? Map<*, *>)?.get("text") as? String) != null
         } == true
         val hasMedias = (jeu["medias"] as? List<*>)?.any { ((it as? Map<*, *>)?.get("url") as? String)?.isNotBlank() == true } == true
         val hasGenres = (jeu["genres"] as? List<*>)?.let { list ->

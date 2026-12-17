@@ -37,6 +37,13 @@ internal object BackgroundMusic {
     /** Other music can still be finishing when Goldenage returns from a game; it is checked again this many times. */
     private const val QUIET_CHECKS = 5
 
+    /**
+     * Optional hook supplied by the launcher entrypoint to check whether another subsystem
+     * (such as BBS file shares) still holds a persisted read grant for a URI (X06).
+     */
+    @Volatile
+    var externalUriInUseCheck: ((Context, String) -> Boolean)? = null
+
     fun on(context: Context): Boolean = Appearance.motionFor(context)?.musicOn ?: prefs(context).getBoolean(ON, false)
     fun file(context: Context): Uri? {
         val saved = Appearance.motionFor(context)
@@ -86,7 +93,20 @@ internal object BackgroundMusic {
         refresh(context)
     }
 
-    /** Whether the music is playing now. */
+    /**
+     * Whether [uriText] is still referenced as background music in current settings, saved Appearance, or undo history (X06).
+     * Fails closed (`true`) when appearance/preferences cannot be read safely.
+     */
+    fun isUriStillReferenced(context: Context, uriText: String): Boolean {
+        if (uriText.isBlank()) return false
+        return try {
+            if (file(context)?.toString() == uriText) return true
+            if (prefs(context).getString(FILE, null) == uriText) return true
+            uriText in Appearance.referencedSongUris(context)
+        } catch (_: Exception) {
+            true
+        }
+    }
     val playing: Boolean get() = synchronized(lock) { player?.isPlaying == true }
 
     private fun refresh(context: Context) {
@@ -285,7 +305,17 @@ internal class BackgroundMusicFocusState {
 
 /** State-free platform adapters; lifecycle, playback and publication stay in their existing owners. */
 private fun release(context: Context, uri: Uri) {
-    runCatching { context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    // X06: Never revoke a persisted read grant that is still shared in another subsystem (e.g. BBS) or referenced by Appearance.
+    val uriText = uri.toString()
+    val stillHeld = try {
+        (BackgroundMusic.externalUriInUseCheck?.invoke(context, uriText) ?: false) ||
+            BackgroundMusic.isUriStillReferenced(context, uriText)
+    } catch (_: Exception) {
+        true
+    }
+    if (!stillHeld) {
+        runCatching { context.contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+    }
 }
 
 private fun prefs(context: Context) =

@@ -113,11 +113,13 @@ class LibraryClear private constructor(private val store: DurableStore) {
                     if (forgetChoices) snapshotAndClearGameState(this, newId)
                     newId
                 }
-                if (forgetChoices && mappings != null && !forgetFixesInTransaction(this, meta, mappings, clearId)) {
-                    LibraryClearResult.Partial
+                val allFixesHandled = if (forgetChoices && mappings != null) {
+                    forgetFixesInTransaction(this, meta, mappings, clearId)
                 } else {
-                    LibraryClearResult.Cleared
+                    true
                 }
+                retireExpiredSnapshotsInTransaction(this)
+                if (!allFixesHandled) LibraryClearResult.Partial else LibraryClearResult.Cleared
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -170,6 +172,8 @@ class LibraryClear private constructor(private val store: DurableStore) {
                 "hidden=(SELECT hidden FROM library_clear_game_state s WHERE s.clearId=?1 AND s.gameId=library_game_state.gameId) " +
                 "WHERE gameId IN (SELECT gameId FROM library_clear_game_state WHERE clearId=?1 AND hidden IS NOT NULL)") { it.bindText(1, row.clearId); it.step() }
             usePrepared("UPDATE library_clear SET undone=1 WHERE clearId=?") { it.bindText(1, row.clearId); it.step() }
+            // X05: Retire consumed undone snapshots (children before parent, FK-safe) so repeated Clear/Undo cycles stay bounded.
+            retireExpiredSnapshotsInTransaction(this)
             if (mappingRestore.skippedIneligible > 0) {
                 LibraryUndoResult.PartialRestored(mappingRestore.restored, mappingRestore.skippedIneligible)
             } else {
@@ -205,8 +209,19 @@ class LibraryClear private constructor(private val store: DurableStore) {
     }
 
     /**
+     * Retires expired (`undone = 1`) Clear/Undo snapshot rows in foreign-key-safe order (children before parents)
+     * inside the active transaction while preserving any live `undone = 0` receipt (X05 / INV-5D-01).
+     */
+    private suspend fun retireExpiredSnapshotsInTransaction(db: PooledConnection) {
+        db.usePrepared("DELETE FROM library_clear_game_state WHERE clearId IN (SELECT clearId FROM library_clear WHERE undone=1)") { it.step() }
+        db.usePrepared("DELETE FROM library_clear_mapping WHERE clearId IN (SELECT clearId FROM library_clear WHERE undone=1)") { it.step() }
+        db.usePrepared("DELETE FROM library_clear WHERE undone=1") { it.step() }
+    }
+
+    /**
      * Journals each eligible manual fix inverse BEFORE mutating it inside the same clear transaction (INV-FA-03,
-     * INV-5D-01). Only targets available roots so already-removed roots cannot force a spurious partial clear.
+     * INV-5D-01, X03). Clears mappings on currently available roots and reports `false` (`LibraryClearResult.Partial`)
+     * if any temporarily disconnected root (`temporary_unavailable`) still retains an active system fix.
      */
     private suspend fun forgetFixesInTransaction(
         db: PooledConnection,
@@ -243,6 +258,16 @@ class LibraryClear private constructor(private val store: DurableStore) {
                 it.bindLong(1, recorded.revision); it.bindText(2, clearId); it.bindText(3, id); it.step()
             }
         }
+        // X03: Active manual mappings on temporarily disconnected roots survive Clear; never report complete forget when any exist.
+        val retainedOfflineFix = db.usePrepared(
+            "SELECT 1 FROM manual_mapping m " +
+                "INNER JOIN library_root r ON r.rootId = m.sourceRootId " +
+                "INNER JOIN manual_mapping_revision rev ON rev.mappingId = m.mappingId " +
+                "WHERE r.availability='temporary_unavailable' " +
+                "AND rev.mappingRevision = (SELECT max(rev2.mappingRevision) FROM manual_mapping_revision rev2 WHERE rev2.mappingId = m.mappingId) " +
+                "AND rev.cleared = 0 AND rev.selectedPlatformId IS NOT NULL LIMIT 1",
+        ) { it.step() }
+        if (retainedOfflineFix) allCleared = false
         return allCleared
     }
 

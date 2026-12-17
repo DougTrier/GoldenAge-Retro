@@ -45,6 +45,7 @@ internal object MediaExtras {
     private val lock = Any()
     @Volatile private var on: Boolean? = null
     private var used: Long? = null
+    private var reserved: Long = 0L
 
     private fun file(context: Context) = KeptAtomicFile(File(context.applicationContext.filesDir, "media-extras"))
 
@@ -68,17 +69,73 @@ internal object MediaExtras {
     /** [kinds] without videos and manuals while this is off. */
     fun allowed(context: Context, kinds: Set<MediaKind>): Set<MediaKind> = if (on(context)) kinds else kinds - KINDS
 
-    /** Whether [incoming] more bytes of video or manual still fit the budget; counted once per run, then kept current. */
+    /** Whether [incoming] more bytes of video or manual still fit the budget, including in-flight reservations (X07). */
     fun fits(context: Context, incoming: Long): Boolean = synchronized(lock) {
+        if (incoming < 0L) return@synchronized false
         val now = used ?: measure(context).also { used = it }
-        now + incoming <= BUDGET_BYTES
+        now + reserved + incoming <= BUDGET_BYTES
     }
 
+    /**
+     * Atomically reserves [incoming] bytes of optional-media budget across multi-file batches and concurrent workers
+     * (X07), preventing two individually fitting extras from exceeding [BUDGET_BYTES] together.
+     * Returns [incoming] if reserved, or `-1L` if the aggregate budget would be exceeded.
+     */
+    fun tryReserve(context: Context, incoming: Long): Long = synchronized(lock) {
+        if (incoming < 0L) return@synchronized -1L
+        val now = used ?: measure(context).also { used = it }
+        if (now + reserved + incoming > BUDGET_BYTES) return@synchronized -1L
+        reserved += incoming
+        incoming
+    }
+
+    /**
+     * Releases [reservedBytes] from in-flight reservations and applies the actual committed disk delta
+     * [actualDeltaBytes] (which may be zero or negative on failed writes or same-size replacements) (X07).
+     */
+    fun settle(reservedBytes: Long, actualDeltaBytes: Long) = synchronized(lock) {
+        if (reservedBytes > 0L) reserved = (reserved - reservedBytes).coerceAtLeast(0L)
+        if (actualDeltaBytes != 0L) {
+            used = used?.let { (it + actualDeltaBytes).coerceAtLeast(0L) }
+        }
+    }
+
+    /** Releases [reservedBytes] without charging any committed bytes when an operation fails or is cancelled (X07). */
+    fun release(reservedBytes: Long) = settle(reservedBytes, 0L)
+
     /** Records [bytes] of video or manual just kept. */
-    fun kept(bytes: Long) = synchronized(lock) { used = used?.plus(bytes) }
+    fun kept(bytes: Long) = synchronized(lock) {
+        if (bytes != 0L) used = used?.let { (it + bytes).coerceAtLeast(0L) }
+    }
 
     /** Forgets the counted total after videos and manuals were removed, so it is measured again. */
-    fun forget() = synchronized(lock) { used = null }
+    fun forget() = synchronized(lock) { used = null; reserved = 0L }
+
+    /** Pure bounded reservation ledger helper for deterministic multi-file/replacement budget testing (X07). */
+    internal class BudgetLedger(private val budgetBytes: Long = BUDGET_BYTES, initialUsed: Long = 0L) {
+        private var usedBytes: Long = initialUsed.coerceAtLeast(0L)
+        private var reservedBytes: Long = 0L
+
+        @Synchronized
+        fun tryReserve(incoming: Long): Boolean {
+            if (incoming < 0L) return false
+            if (usedBytes + reservedBytes + incoming > budgetBytes) return false
+            reservedBytes += incoming
+            return true
+        }
+
+        @Synchronized
+        fun settle(reserved: Long, actualDelta: Long) {
+            if (reserved > 0L) reservedBytes = (reservedBytes - reserved).coerceAtLeast(0L)
+            usedBytes = (usedBytes + actualDelta).coerceAtLeast(0L)
+        }
+
+        @Synchronized
+        fun used(): Long = usedBytes
+
+        @Synchronized
+        fun reserved(): Long = reservedBytes
+    }
 
     private fun measure(context: Context): Long {
         val root = File(context.applicationContext.filesDir, "scraped")

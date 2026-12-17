@@ -30,10 +30,14 @@ import com.goldenageretro.launcher.hop.HopCrate
 import com.goldenageretro.launcher.hop.HopCredentialRemovalOutcome
 import com.goldenageretro.launcher.hop.HopFolderGrantCoordinator
 import com.goldenageretro.launcher.hop.HopLocalCopyRecord
+import com.goldenageretro.launcher.hop.HopLocalCopyRegistry
+import com.goldenageretro.launcher.hop.HopLocalDigestRead
 import com.goldenageretro.launcher.hop.HopNetworkFolderRoot
 import com.goldenageretro.launcher.hop.HopNetworkOpResult
 import com.goldenageretro.launcher.hop.HopNetworkPaths
 import com.goldenageretro.launcher.hop.HopNetworkProfile
+import com.goldenageretro.launcher.hop.HopOfflineCopyVerifier
+import com.goldenageretro.launcher.hop.HopOfflineVerification
 import com.goldenageretro.launcher.hop.HopOwnershipTransitionCoordinator
 import com.goldenageretro.launcher.hop.HopSourceKind
 import com.goldenageretro.launcher.hop.HopStoreRead
@@ -43,6 +47,7 @@ import com.goldenageretro.launcher.hop.mergeScopedNetworkBrowseItems
 import com.goldenageretro.launcher.keys.RaResult
 import com.goldenageretro.launcher.keys.SteamClient
 import com.goldenageretro.launcher.scrape.MediaByteAdmission
+import com.goldenageretro.launcher.scrape.MediaExtras
 import com.goldenageretro.launcher.scrape.OneGameScrape
 import com.goldenageretro.launcher.scrape.ScrapeOutcome
 import com.goldenageretro.launcher.scrape.ScrapedFile
@@ -53,6 +58,8 @@ import com.goldenageretro.launcher.scrape.ScreenScraperClient
 import com.goldenageretro.launcher.smb.SmbShares
 import com.goldenageretro.launcher.transfer.TransferPage
 import com.goldenageretro.persistence.LibraryClearResult
+import com.goldenageretro.persistence.LibraryUndoResult
+import org.junit.Assert.fail
 import com.goldenageretro.persistence.ScreenScraperGenreMap
 import java.io.File
 import java.io.IOException
@@ -949,7 +956,25 @@ class ForensicAuditBehavioralRegressionTest {
         assertFalse(KeyedArtWire.picture(maintenanceBody))
         assertFalse(MediaByteAdmission.isValid(MediaKind.BOX, truncatedPng))
         assertFalse(MediaByteAdmission.isValid(MediaKind.MANUAL, maintenanceBody))
-        assertTrue(MediaByteAdmission.isValid(MediaKind.MANUAL, "%PDF-1.7\n1 0 obj\n%%EOF".toByteArray()))
+        // N11: Header-only PDF and 16-byte ftyp-only MP4 stubs MUST be rejected; minimal structurally valid payloads admitted.
+        assertFalse(MediaByteAdmission.isValid(MediaKind.MANUAL, "%PDF-1.7\n%header".toByteArray()))
+        val validMinimalPdf = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 1 >>\nendobj\n%%EOF\n".toByteArray()
+        assertTrue(MediaByteAdmission.isValid(MediaKind.MANUAL, validMinimalPdf))
+        val headerOnlyMp4 = byteArrayOf(0, 0, 0, 16, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(), 'i'.code.toByte(), 's'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(), 0, 0, 0, 0)
+        assertFalse(MediaByteAdmission.isValid(MediaKind.VIDEO, headerOnlyMp4))
+        val validMinimalMp4 = byteArrayOf(
+            // ftyp (16 bytes)
+            0, 0, 0, 16, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(),
+            'i'.code.toByte(), 's'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(), 0, 0, 0, 0,
+            // moov (24 bytes with mvhd)
+            0, 0, 0, 24, 'm'.code.toByte(), 'o'.code.toByte(), 'o'.code.toByte(), 'v'.code.toByte(),
+            0, 0, 0, 16, 'm'.code.toByte(), 'v'.code.toByte(), 'h'.code.toByte(), 'd'.code.toByte(),
+            0, 0, 0, 0, 0, 0, 0, 0,
+            // mdat (24 bytes with non-empty payload)
+            0, 0, 0, 24, 'm'.code.toByte(), 'd'.code.toByte(), 'a'.code.toByte(), 't'.code.toByte(),
+            1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+        )
+        assertTrue(MediaByteAdmission.isValid(MediaKind.VIDEO, validMinimalMp4))
         assertFalse(MediaByteAdmission.isValid(MediaKind.VIDEO, maintenanceBody))
 
         val offer = mapOf(MediaKind.BOX to ScrapedFile("https://example.invalid/box.png", 64L, "png"))
@@ -1021,5 +1046,155 @@ class ForensicAuditBehavioralRegressionTest {
             wanted = AppsReopen.Actions("com.example/.Main", userSerial = null),
         )
         assertEquals("personal", single?.first)
+    }
+
+    /** X01: Manual Forget decoded SAF tree-URI ownership check matches percent-encoded `smb-<id>%3A...` grants. */
+    @Test fun x01_encodedSafTreeUriDetectedByCentralizedShareOwnershipCheck() {
+        val encoded = "content://com.goldenageretro.launcher.ownedfolders/tree/smb-1234abcd%3AGames"
+        val nested = "content://com.goldenageretro.launcher.ownedfolders/tree/smb-1234abcd%3AGames%2FPSX"
+        val otherShare = "content://com.goldenageretro.launcher.ownedfolders/tree/smb-deadbeef%3AGames"
+        val wrongAuthority = "content://evil.provider/tree/smb-1234abcd%3AGames"
+
+        assertTrue(SmbShares.isTreeLocationOwnedByShare(encoded, "1234abcd", "com.goldenageretro.launcher.ownedfolders"))
+        assertTrue(SmbShares.isTreeLocationOwnedByShare(nested, "1234abcd", "com.goldenageretro.launcher.ownedfolders"))
+        assertFalse(SmbShares.isTreeLocationOwnedByShare(otherShare, "1234abcd", "com.goldenageretro.launcher.ownedfolders"))
+        assertFalse(SmbShares.isTreeLocationOwnedByShare(wrongAuthority, "1234abcd", "com.goldenageretro.launcher.ownedfolders"))
+    }
+
+    /** X02: Inconclusive provider size (`null`) or transient read failure never deletes a verified offline copy record, and stale disprovals cannot delete newer replacements. */
+    @Test fun x02_inconclusiveLocalVerificationPreservesOfflineLinkAndConditionalDeleteProtectsReplacement() {
+        val shaA = "a".repeat(64)
+        val shaB = "b".repeat(64)
+        val recA = HopLocalCopyRecord("content://doc/a", 1024L, shaA, "tree", 1024L, 55L, 44L)
+        val recB = HopLocalCopyRecord("content://doc/b", 2048L, shaB, "tree", 2048L, 99L, 88L)
+
+        // Unknown provider size (null) + readable valid digest -> Verified!
+        val unknownSizeValid = HopOfflineCopyVerifier.evaluate(
+            rec = recA,
+            observedSize = null,
+            observedMtimeMs = 44L,
+            stampReadable = true,
+            cachedSha = null,
+            computeDigest = { HopLocalDigestRead.Computed(1024L, shaA) },
+        )
+        assertEquals(HopOfflineVerification.Verified, unknownSizeValid)
+
+        // Unknown provider size (null) + transient IO read failure -> Inconclusive (NOT Disproved!).
+        val unknownSizeIoFail = HopOfflineCopyVerifier.evaluate(
+            rec = recA,
+            observedSize = null,
+            observedMtimeMs = 44L,
+            stampReadable = true,
+            cachedSha = null,
+            computeDigest = { HopLocalDigestRead.Inconclusive },
+        )
+        assertEquals(HopOfflineVerification.Inconclusive, unknownSizeIoFail)
+
+        // True content mismatch -> Disproved!
+        val mismatch = HopOfflineCopyVerifier.evaluate(
+            rec = recA,
+            observedSize = 1024L,
+            observedMtimeMs = 44L,
+            stampReadable = true,
+            cachedSha = null,
+            computeDigest = { HopLocalDigestRead.Computed(1024L, shaB) },
+        )
+        assertEquals(HopOfflineVerification.Disproved, mismatch)
+
+        // Conditional removal refuses to delete recB when a stale verifier tries to remove recA.
+        val memStore = object : HopLocalCopyRegistry.ByteStore {
+            var data: ByteArray? = null
+            override fun readBytes(maxBytes: Int): HopLocalCopyRegistry.ReadResult =
+                data?.let { HopLocalCopyRegistry.ReadResult.Ready(it) } ?: HopLocalCopyRegistry.ReadResult.Absent
+            override fun writeBytes(bytes: ByteArray): Boolean { data = bytes; return true }
+        }
+        val reg = HopLocalCopyRegistry(memStore)
+        assertTrue(reg.recordLink("k1", recB.localUri, recB.byteSize, recB.sha256, recB.destinationTreeUri, recB.remoteSizeBytes, recB.remoteMtimeMs, recB.localLastModifiedMs))
+        assertFalse("stale record removal must not erase newer replacement", reg.removeLinkIfMatches("k1", recA))
+        assertEquals(recB, reg.recordForKey("k1"))
+        assertTrue(reg.removeLinkIfMatches("k1", recB))
+        assertNull(reg.recordForKey("k1"))
+    }
+
+    /** F05 + N04 + F16 + X04 + X07: Mixed-case legacy collections, endpoint-bound folder adds, bad ScreenScraper years, Clear/Undo banner precedence, and aggregate MediaExtras budget. */
+    @Test fun x07_mixedCaseLegacyCollections_endpointBind_badYear_clearBanner_andMediaExtrasBudget() = runBlocking {
+        // F05: Unkeyed "Racing" and "racing" stay 2 distinct targets across 3 passes in either order.
+        val existing = mutableListOf<Backups.ExistingCollectionIdentity>()
+        val entries = listOf(
+            Backups.ExportedCollectionIdentity(null, "Racing"),
+            Backups.ExportedCollectionIdentity(null, "racing"),
+        )
+        repeat(3) { pass ->
+            val plan = Backups.planCollectionRestore(existing, entries)
+            assertEquals("pass $pass must keep 2 distinct targets", 2, plan.map { it.id }.distinct().size)
+            plan.forEachIndexed { idx, target ->
+                if (target.create) existing.add(Backups.ExistingCollectionIdentity(target.id, entries[idx].name, true))
+            }
+        }
+        assertEquals(2, existing.size)
+
+        // N04: Editing server host invalidates stale browsed endpointFingerprint inside addFolderRootLocked.
+        val alpha = HopNetworkProfile("p1", "s1", "NAS", "alpha.local", 445, "", "", "u")
+        val beta = alpha.copy(host = "beta.local")
+        val renamedAlpha = alpha.copy(displayName = "Living Room NAS")
+        assertEquals(alpha.endpointFingerprint, renamedAlpha.endpointFingerprint)
+        assertFalse(alpha.endpointFingerprint == beta.endpointFingerprint)
+        val staleRes = HopOwnershipTransitionCoordinator.addFolderRootLocked(
+            profileId = "p1",
+            effectiveShare = "Music",
+            cleanSub = "Jazz",
+            displayName = "",
+            recursive = true,
+            writeMutex = Mutex(),
+            readProfilesStrict = { HopStoreRead.Ready(listOf(beta)) },
+            readRootsStrict = { HopStoreRead.Ready(emptyList()) },
+            writeRoots = { fail("must not write on stale endpoint") },
+            nextRootId = { "r1" },
+            onCommittedRoots = { fail("must not commit on stale endpoint") },
+            expectedEndpointFingerprint = alpha.endpointFingerprint,
+        )
+        assertTrue(staleRes is HopNetworkOpResult.Failed && staleRes.code == "stale_profile")
+
+        // F16: Malformed release date ("unknown"/"unkn") rejected by shared validator and never overwrites saved year.
+        assertNull(ScrapedGame.cleanYear("unknown"))
+        assertNull(ScrapedGame.cleanYear("unkn"))
+        assertNull(ScrapedGame.cleanYear("1899"))
+        assertEquals("1994", ScrapedGame.cleanYear("1994-11-21"))
+        val badDateGame = ScrapedGame("123", null, null, "unkn", null, emptyMap())
+        assertFalse(ScreenScraperClient.hasAffirmativeGameEvidence(badDateGame))
+        val tmpRoot = Files.createTempDirectory("scrape-f16").toFile()
+        try {
+            val store = ScrapedMedia(tmpRoot)
+            File(tmpRoot, "g1").apply { mkdirs(); File(this, "details.json").writeText("""{"title":"Old","year":"1994"}""") }
+            val onlyBadYear = store.saveAcknowledged("g1", badDateGame, emptyMap(), details = true)
+            assertFalse(onlyBadYear.details)
+            assertTrue(File(tmpRoot, "g1/details.json").readText().contains("1994"))
+            val merged = store.mergeDetailsFields(
+                mapOf("title" to "Old", "year" to "1994"),
+                ScrapedGame("123", "NewTitle", null, "unkn", null, emptyMap()),
+            )
+            assertEquals("NewTitle", merged["title"])
+            assertEquals("saved valid year must survive bad incoming year", "1994", merged["year"])
+        } finally {
+            tmpRoot.deleteRecursively()
+        }
+
+        // X04: Failed and NothingToUndo banners always map to truthful messages, never masked by prior Clear.
+        assertEquals(R.string.clear_undo_failed, ClearPanelBanner.messageRes(ClearPanelBanner.Undo(LibraryUndoResult.Failed)))
+        assertEquals(R.string.clear_undo_expired, ClearPanelBanner.messageRes(ClearPanelBanner.Undo(LibraryUndoResult.NothingToUndo)))
+        assertEquals(R.string.clear_undone_partial, ClearPanelBanner.messageRes(ClearPanelBanner.Undo(LibraryUndoResult.PartialRestored(1, 1))))
+
+        // X07: Aggregate optional-media budget ledger blocks 7 MiB + 8 MiB under 10 MiB remaining & settles failed/replacement deltas.
+        val ledger = MediaExtras.BudgetLedger(budgetBytes = 10L * 1024 * 1024, initialUsed = 0L)
+        val seven = 7L * 1024 * 1024
+        val eight = 8L * 1024 * 1024
+        assertTrue(ledger.tryReserve(seven))
+        assertFalse("combined 15 MiB must exceed 10 MiB limit", ledger.tryReserve(eight))
+        ledger.settle(seven, 0L) // failed write releases reservation without draining budget
+        assertEquals(0L, ledger.used())
+        assertEquals(0L, ledger.reserved())
+        assertTrue("after failed write release, 8 MiB fits cleanly", ledger.tryReserve(eight))
+        ledger.settle(eight, eight)
+        assertEquals(eight, ledger.used())
     }
 }

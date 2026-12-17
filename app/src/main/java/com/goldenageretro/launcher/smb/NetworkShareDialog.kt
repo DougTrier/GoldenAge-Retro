@@ -158,11 +158,14 @@ internal fun NetworkShareDialog(theme: Theme, browser: StorageFolderBrowser, cho
                                     shares.withShareOwnershipLock {
                                         com.goldenageretro.launcher.hop.HopNetworkLibraryManager.shared(context)
                                             .withVerifiedShareUnusedByHop(share) {
-                                                val prefix = com.goldenageretro.persistence.NetworkShares.rootId(share)
+                                                val expectedAuthority = "${context.packageName}.ownedfolders"
                                                 val gameFolders = com.goldenageretro.persistence.LibraryFolderSelection.open(context).foldersStrict()
                                                 val usedByGames = gameFolders == null || gameFolders.any { folder ->
-                                                    val loc = folder.location ?: return@any false
-                                                    loc.contains(prefix)
+                                                    SmbShares.isTreeLocationOwnedByShare(
+                                                        location = folder.location,
+                                                        shareId = share,
+                                                        expectedAuthority = expectedAuthority,
+                                                    )
                                                 }
                                                 if (usedByGames) SmbShares.Forgetting.NOT_FORGOTTEN
                                                 else shares.forgetting(share)

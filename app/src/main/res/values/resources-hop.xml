@@ -38,6 +38,8 @@ SPDX-License-Identifier: Apache-2.0
     <string name="hop_crate_scanning">Scanning record crate…</string>
     <string name="hop_crate_close">Home</string>
     <string name="hop_deck_idle">Pick a record to drop onto the turntable</string>
+    <string name="hop_deck_idle_cd">Load a CD into the player</string>
+    <string name="hop_deck_idle_tape">Load a cassette into the deck</string>
     <string name="hop_deck_crackle_on">Crackle On</string>
     <string name="hop_deck_crackle_off">Crackle Off</string>
     <string name="hop_play_in_hop_sub">Found in your local Record Crate — drop straight onto the GoldenAge Records turntable</string>

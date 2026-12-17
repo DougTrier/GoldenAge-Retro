@@ -772,16 +772,16 @@ internal object Backups {
         val action: CollectionPlanAction = if (create) CollectionPlanAction.CREATE else CollectionPlanAction.REUSE_ACTIVE,
     )
 
-    /** Deterministic stable UUID for legacy unkeyed collection entries so repeated imports never multiply (INV-FA-05). */
+    /**
+     * Deterministic stable UUID for legacy unkeyed collection entries keyed on exact [name] + [occurrenceIndex]
+     * (INV-FA-05 / F05) so distinct spellings like "Racing" and "racing" never fold onto the same UUID on replay.
+     */
     internal fun legacyCollectionUuid(name: String, occurrenceIndex: Int): UUID =
-        UUID.nameUUIDFromBytes(
-            "gar-legacy-collection-v1:${name.trim().lowercase(java.util.Locale.ROOT)}#$occurrenceIndex"
-                .toByteArray(Charsets.UTF_8),
-        )
+        UUID.nameUUIDFromBytes("gar-legacy-collection-v2:$name#$occurrenceIndex".toByteArray(Charsets.UTF_8))
 
     /**
-     * Resolves collection restore targets without collapsing distinct same-name collections, without growing on
-     * repeated legacy archive imports, and while explicitly reactivating soft-deleted matching UUIDs (INV-FA-05).
+     * Resolves collection restore targets without collapsing distinct same-name or mixed-case legacy collections,
+     * without growing on repeated legacy archive imports, and while explicitly reactivating soft-deleted matching UUIDs (INV-FA-05).
      */
     internal fun planCollectionRestore(
         existing: List<ExistingCollectionIdentity>,
@@ -793,10 +793,12 @@ internal object Backups {
         val legacyArchiveNameCounts = entries.filter { it.id == null }.groupingBy { it.name }.eachCount()
         val legacyNameSeen = HashMap<String, Int>()
         val plannedIds = HashSet<UUID>(existingById.keys)
+        val reservedLegacyTargets = HashSet<UUID>()
         return entries.map { entry ->
             val portableId = entry.id
             if (portableId != null) {
                 val found = existingById[portableId]
+                reservedLegacyTargets.add(portableId)
                 when {
                     found != null && found.active ->
                         PlannedCollectionTarget(portableId, create = false, action = CollectionPlanAction.REUSE_ACTIVE)
@@ -813,21 +815,29 @@ internal object Backups {
                 val stableLegacyId = legacyCollectionUuid(entry.name, occurrence)
                 val existingLegacy = existingById[stableLegacyId]
                 val archiveCount = legacyArchiveNameCounts[entry.name] ?: 0
-                val activeMatches = activeExistingByName[entry.name].orEmpty()
+                val activeMatches = activeExistingByName[entry.name].orEmpty().filter { it.id !in reservedLegacyTargets }
                 when {
-                    existingLegacy != null && existingLegacy.active ->
+                    existingLegacy != null && stableLegacyId !in reservedLegacyTargets && existingLegacy.active -> {
+                        reservedLegacyTargets.add(stableLegacyId)
                         PlannedCollectionTarget(stableLegacyId, create = false, action = CollectionPlanAction.REUSE_ACTIVE)
-                    existingLegacy != null ->
+                    }
+                    existingLegacy != null && stableLegacyId !in reservedLegacyTargets -> {
+                        reservedLegacyTargets.add(stableLegacyId)
                         PlannedCollectionTarget(stableLegacyId, create = false, action = CollectionPlanAction.REACTIVATE)
-                    archiveCount == 1 && activeMatches.size == 1 ->
-                        PlannedCollectionTarget(activeMatches.single().id, create = false, action = CollectionPlanAction.REUSE_ACTIVE)
+                    }
+                    archiveCount == 1 && activeMatches.size == 1 -> {
+                        val reused = activeMatches.single().id
+                        reservedLegacyTargets.add(reused)
+                        PlannedCollectionTarget(reused, create = false, action = CollectionPlanAction.REUSE_ACTIVE)
+                    }
                     else -> {
                         var targetId = stableLegacyId
-                        if (targetId in plannedIds) {
+                        if (targetId in plannedIds || targetId in reservedLegacyTargets) {
                             targetId = fresh()
-                            while (targetId in plannedIds) targetId = fresh()
+                            while (targetId in plannedIds || targetId in reservedLegacyTargets) targetId = fresh()
                         }
                         plannedIds.add(targetId)
+                        reservedLegacyTargets.add(targetId)
                         PlannedCollectionTarget(targetId, create = true, action = CollectionPlanAction.CREATE)
                     }
                 }
