@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.34.0.0 · build 42**. The [release notes](docs/releases/v1.34.0.0.md) identify the signed APK, checksum and build-specific device checks.
+**Published download: Version 1.34.0.1 · build 43**. The [release notes](docs/releases/v1.34.0.1.md) identify the signed APK, checksum and build-specific device checks.
 
 **Current source: Version 1.34.0.1 · build 43.** See the [build 43 source notes](docs/releases/build43.md) for music search, bounded artwork and SMB connection handling in The Hop.
 

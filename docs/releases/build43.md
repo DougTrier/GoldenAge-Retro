@@ -1,6 +1,6 @@
 # GoldenAge Retro 1.34.0.1 · build 43
 
-This development build changes The Hop for large music libraries.
+[Download Build 43 and verify the checksum](v1.34.0.1.md). This update fixes a freeze that could affect both The Hop and the game library during large network music scans.
 
 GoldenAge handles ordinary rotation in the main and companion windows while keeping the current screen open. If Android recreates the activity, the launcher restores the destination without replaying a spin or launch. The Hop can reselect a track still in the loaded library without automatically starting playback.
 
@@ -18,4 +18,4 @@ GoldenAge handles ordinary rotation in the main and companion windows while keep
 - Playback takes priority over background art and indexing. Leaving The Hop cancels outstanding scans and artwork work. Scans retain committed progress.
 - When a network connection needs authentication, the launcher releases the file and connection monitors before reading the vault. A retired connection cannot enter the pool after a delayed sign-in.
 
-The published download is listed separately in the README. This source note does not certify a signed release.
+On dual-screen devices, Search opens the same Typewriter from either display when enabled. Games stays before the optional download buttons so it remains in place as you change tracks.

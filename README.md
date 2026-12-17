@@ -7,7 +7,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/DougTrier/GoldenAge-Retro)](https://github.com/DougTrier/GoldenAge-Retro/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [Emulators & Devices](#emulators--devices) · [Release Notes](docs/releases/v1.34.0.0.md) · [Website](https://dougtrier.github.io/GoldenAge-Retro-Website/) · [Get Help](SUPPORT.md)
+[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [Emulators & Devices](#emulators--devices) · [Release Notes](docs/releases/v1.34.0.1.md) · [Website](https://dougtrier.github.io/GoldenAge-Retro-Website/) · [Get Help](SUPPORT.md)
 
 </div>
 
@@ -19,7 +19,7 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 
 ## Install
 
-**Published download: Version 1.34.0.0 · build 42** · Android 11 or later (API 30+) · Signed APK (`37.1 MB`)
+**Published download: Version 1.34.0.1 · build 43** · Android 11 or later (API 30+) · Signed APK (`37.2 MiB`)
 
 **Current source: Version 1.34.0.1 · build 43.** See the [build 43 source notes](docs/releases/build43.md) for music search, bounded artwork and SMB connection handling in The Hop.
 
@@ -35,17 +35,17 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 <details>
 <summary><strong>Verify the download SHA-256 or update an existing installation</strong></summary>
 
-Compare the signed APK against the published [SHA-256 checksum][checksum] for **1.34.0.0 (build 42)**:
+Compare the signed APK against the published [SHA-256 checksum][checksum] for **1.34.0.1 (build 43)**:
 
 ```text
-b41ad043d6291bf42c41f7e962b96d59175ad9ae601fbe50ca6269c3c84f860c
+026fc15f0419a9642f86fbd23256d34b9918187a607913163dd9c1e76b5ec81f
 ```
 
 | Platform | Verification command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.34.0.0-build42.apk` |
-| macOS | `shasum -a 256 GoldenAge-Retro-1.34.0.0-build42.apk` |
-| Linux | `sha256sum GoldenAge-Retro-1.34.0.0-build42.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.34.0.1-build43.apk` |
+| macOS | `shasum -a 256 GoldenAge-Retro-1.34.0.1-build43.apk` |
+| Linux | `sha256sum GoldenAge-Retro-1.34.0.1-build43.apk` |
 
 **Updating:** Install the signed APK directly over your existing version to preserve your library, settings, collections, and themes. With update notices enabled, GoldenAge checks for new signed releases on launch and hourly while active — downloads and installs always require your confirmation (**Settings › Updates**).
 
@@ -107,8 +107,8 @@ b41ad043d6291bf42c41f7e962b96d59175ad9ae601fbe50ca6269c3c84f860c
 
 GoldenAge Retro supports **Android 11 and later** across single-screen and dual-screen handhelds (phone support is best effort; gameplay performance depends on each emulator and device).
 
-- **Hardware-verified for Build 42:** AYN Thor Max (dual-screen), Retroid Pocket Flip 2, and Anbernic RG556, building on ongoing hardware qualification across Anbernic RG DS, Retroid Pocket 5, Odin, Android phones, and Android TV.
-- **Browse compatibility:** [98 Qualified Emulators](docs/QUALIFIED-EMULATORS.md) · [Emulator Setup Guide](docs/EMULATORS.md) · [Device Gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Build 42 Qualification Summary](docs/releases/v1.34.0.0.md#qualification)
+- **Build 43 device checks** covered network music and game library navigation on the AYN Thor and Odin Lite, dual-screen search on the Thor and rotation on the Odin Lite.
+- **Browse compatibility:** [98 Qualified Emulators](docs/QUALIFIED-EMULATORS.md) · [Emulator Setup Guide](docs/EMULATORS.md) · [Device Gallery](https://dougtrier.github.io/GoldenAge-Retro-Website/#devices) · [Build 43 Qualification Summary](docs/releases/v1.34.0.1.md#qualification)
 
 ---
 
@@ -148,6 +148,6 @@ Copyright © 2026 Doug Trier.
 - **Private BBS modules (`bbs/`):** [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt)
 - **Bundled fonts & attributions:** SIL Open Font License and third-party attributions listed in [NOTICE](NOTICE)
 
-[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.0.0%2B42/GoldenAge-Retro-1.34.0.0-build42.apk
-[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.0.0%2B42/GoldenAge-Retro-1.34.0.0-build42.apk.sha256
-[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.34.0.0%2B42
+[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.0.1%2B43/GoldenAge-Retro-1.34.0.1-build43.apk
+[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.0.1%2B43/GoldenAge-Retro-1.34.0.1-build43.apk.sha256
+[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.34.0.1%2B43
