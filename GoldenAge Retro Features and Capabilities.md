@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.34.0.1 · build 43**. The [release notes](docs/releases/v1.34.0.1.md) identify the signed APK, checksum and build-specific device checks.
+**Published download: Version 1.34.1.1 · build 45**. The [release notes](docs/releases/v1.34.1.1.md) identify the signed APK, checksum and build-specific device checks.
 
 **Current source: Version 1.34.1.1 · build 45.** See the [build 45 source notes](docs/releases/build45.md) for the floating music player, rotation fix, CD identification and Pocket Watch Music Edition.
 
