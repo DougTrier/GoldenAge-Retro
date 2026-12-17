@@ -19,7 +19,12 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,8 +75,25 @@ internal class HopArtworkRepository(
     internal val store: HopArtworkStore,
     private val client: HopArtworkClient,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val inFlight = ConcurrentHashMap<String, Job>()
+    private val scope = CoroutineScope(SupervisorJob() + HopBackground.online)
+    private val queue = HopArtQueue()
+    private val revisions = HopArtVersions()
+
+    @Composable
+    fun albumVersion(key: String?): Long {
+        val id = key.orEmpty()
+        val cell = remember(this, id) { MutableStateFlow(_version.value) }
+        DisposableEffect(this, id) {
+            revisions.attach(id, cell)
+            onDispose { revisions.detach(id, cell) }
+        }
+        return cell.collectAsState().value
+    }
+
+    fun playbackPriority(active: Boolean) {
+        queue.pause(active)
+        if (active) cancelAllInFlight()
+    }
     private val memCache = object : LruCache<String, ImageBitmap>(20 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ImageBitmap): Int =
             (value.width.toLong() * value.height.toLong() * 4L).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
@@ -91,7 +113,7 @@ internal class HopArtworkRepository(
     }
 
     /** Immediately returns cached/local artwork without blocking audio or UI; optionally triggers online lookup. */
-    suspend fun resolveLocalFirst(context: Context, album: HopAlbum, detail: Boolean = false): HopResolvedArt = withContext(Dispatchers.IO) {
+    suspend fun resolveLocalFirst(context: Context, album: HopAlbum, detail: Boolean = false): HopResolvedArt = withContext(HopBackground.artwork) {
         val app = context.applicationContext
         val targetPx = if (detail) HopMediaMetadata.DETAIL_500 else HopMediaMetadata.THUMB_250
         val rendition = if (detail) "500" else "250"
@@ -112,7 +134,9 @@ internal class HopArtworkRepository(
         }
 
         // Priority 0B: Local embedded tag artwork (ID3 APIC / FLAC PICTURE / MP4 covr).
-        val embedded = HopMediaMetadata.readEmbeddedTags(app, album.coverTrack.uri, decodeArtMaxPx = targetPx)
+        val embedded = if (album.coverTrack.canReadLocalTags() && !queue.paused) {
+            HopMediaMetadata.readEmbeddedTags(app, album.coverTrack.uri, decodeArtMaxPx = targetPx)
+        } else LocalTagSnapshot()
         if (embedded.embeddedArt != null) {
             return@withContext extras.copy(
                 frontThumb = embedded.embeddedArt,
@@ -218,40 +242,21 @@ internal class HopArtworkRepository(
         oneOffExplicit: Boolean = false,
     ) {
         val app = context.applicationContext
-        val settings = HopSettingsStore.load(app)
-        if (!allowOnlineLookup(settings.onlineArtEnabled, oneOffExplicit)) return
-        if (inFlight[album.key]?.isActive == true) return
-        lateinit var created: Job
-        created = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                // Never overwrite a user override or query already-fresh cache unless explicitly forced.
-                if (!force) {
-                    val existing = store.readProvenance(album.key)
-                    if (existing != null && existing.expiresAt > System.currentTimeMillis()) return@launch
-                    if (store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)?.second?.isUserOverride == true) return@launch
-                }
-                val gen = store.getGeneration()
-                enrichAlbumOnline(app, album, gen, settings.artCacheCapBytes)
-            } catch (_: CancellationException) {
-                // Respect cancellation immediately without writing stale state.
-            } finally {
-                inFlight.remove(album.key, created)
+        queue.submit(scope, album.key) {
+            val settings = HopSettingsStore.load(app)
+            if (!allowOnlineLookup(settings.onlineArtEnabled, oneOffExplicit)) return@submit
+            if (!force) {
+                val existing = store.readProvenance(album.key)
+                if (existing != null && existing.expiresAt > System.currentTimeMillis()) return@submit
+                if (store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)?.second?.isUserOverride == true) return@submit
             }
+            currentCoroutineContext().ensureActive()
+            enrichAlbumOnline(app, album, store.getGeneration(), settings.artCacheCapBytes)
         }
-        val prev = inFlight.putIfAbsent(album.key, created)
-        if (prev != null && prev.isActive) {
-            created.cancel()
-            return
-        }
-        if (prev != null && !inFlight.replace(album.key, prev, created)) {
-            created.cancel()
-            return
-        }
-        created.start()
     }
 
     /** Saves a user-chosen image URI as a permanent manual override (protected from cache eviction & auto-replace). */
-    suspend fun setUserOverride(context: Context, albumKey: String, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    suspend fun setUserOverride(context: Context, albumKey: String, uri: Uri): Boolean = withContext(HopBackground.artwork) {
         val app = context.applicationContext
         val bytes = HopMediaMetadata.readBoundedUriBytes(app, uri) ?: return@withContext false
         val mime = HopMediaMetadata.detectImageMime(bytes) ?: return@withContext false
@@ -265,7 +270,7 @@ internal class HopArtworkRepository(
             isUserOverride = true, generation = store.getGeneration(),
             ttlMillis = Long.MAX_VALUE, byteCap = Long.MAX_VALUE,
         ) != null
-        if (saved) notifyChanged()
+        if (saved) notifyChanged(albumKey)
         saved
     }
 
@@ -279,20 +284,11 @@ internal class HopArtworkRepository(
         val settings = HopSettingsStore.load(context.applicationContext)
         if (!allowConfirmManualCandidate(settings.onlineArtEnabled, oneOffExplicit)) return
         val gen = store.getGeneration()
-        lateinit var created: Job
-        created = scope.launch(start = CoroutineStart.LAZY) {
-            try {
-                ambiguousByAlbum.remove(album.key)
-                persistAndDownloadCaa(album.key, chosen, matchKind = "MANUAL", gen = gen, capBytes = settings.artCacheCapBytes)
-                notifyChanged()
-            } catch (_: CancellationException) {
-                // Respect cancellation immediately.
-            } finally {
-                inFlight.remove(album.key, created)
-            }
+        queue.submit(scope, album.key) {
+            ambiguousByAlbum.remove(album.key)
+            persistAndDownloadCaa(album.key, chosen, matchKind = "MANUAL", gen = gen, capBytes = settings.artCacheCapBytes)
+            notifyChanged(album.key)
         }
-        inFlight.put(album.key, created)?.cancel()
-        created.start()
     }
 
     /** Cancels all in-flight enrichment jobs and clears provider cache while preserving user overrides & music files. */
@@ -324,7 +320,7 @@ internal class HopArtworkRepository(
         force: Boolean = true,
         oneOffExplicit: Boolean = false,
     ) {
-        if (albums.isEmpty()) return
+        if (albums.isEmpty() || queue.paused) return
         val app = context.applicationContext
         val settings = HopSettingsStore.load(app)
         if (!allowOnlineLookup(settings.onlineArtEnabled, oneOffExplicit)) return
@@ -336,6 +332,7 @@ internal class HopArtworkRepository(
             try {
                 val gen = store.getGeneration()
                 val targets = albums.filter { album ->
+                    currentCoroutineContext().ensureActive()
                     val isOverride = store.findAssetFile(album.key, HopArtworkStore.ART_TYPE_FRONT)?.second?.isUserOverride == true
                     if (isOverride) return@filter false
                     if (force) return@filter true
@@ -349,6 +346,7 @@ internal class HopArtworkRepository(
                 }
                 if (isCurrentBatch()) _scrapeStatus.value = HopScrapeStatus(active = true, done = 0, total = total)
                 for (album in targets) {
+                    currentCoroutineContext().ensureActive()
                     enrichAlbumOnline(app, album, gen, settings.artCacheCapBytes)
                     completed++
                     if (isCurrentBatch()) _scrapeStatus.value = HopScrapeStatus(active = true, done = completed, total = total)
@@ -377,12 +375,13 @@ internal class HopArtworkRepository(
         }
         prevBatch?.cancel()
         _scrapeStatus.value = HopScrapeStatus()
-        for ((_, job) in inFlight) job.cancel()
-        inFlight.clear()
+        queue.cancel()
     }
 
     private suspend fun enrichAlbumOnline(app: Context, album: HopAlbum, gen: Long, capBytes: Long) {
-        val tags = HopMediaMetadata.readEmbeddedTags(app, album.coverTrack.uri, decodeArtMaxPx = 0)
+        val tags = if (album.coverTrack.canReadLocalTags() && !queue.paused) {
+            HopMediaMetadata.readEmbeddedTags(app, album.coverTrack.uri, decodeArtMaxPx = 0)
+        } else LocalTagSnapshot()
         val query = buildOutboundAlbumQuery(
             albumKey = album.key,
             tagAlbum = tags.album,
@@ -422,7 +421,7 @@ internal class HopArtworkRepository(
             }
             MbMatchDecision.NoMatch -> saveNegativeStatus(album.key, "NO_ART", gen, NEGATIVE_TTL_MS)
         }
-        notifyChanged()
+        notifyChanged(album.key)
     }
 
     private suspend fun persistAndDownloadCaa(
@@ -507,6 +506,7 @@ internal class HopArtworkRepository(
     private fun decodeCachedUri(app: Context, uri: Uri, targetPx: Int): ImageBitmap? {
         val cacheKey = "uri:$uri:$targetPx"
         synchronized(memCache) { memCache.get(cacheKey) }?.let { return it }
+        if (queue.paused) return null
         val bmp = HopMediaMetadata.decodeSafeUri(app, uri, targetPx) ?: return null
         synchronized(memCache) { memCache.put(cacheKey, bmp) }
         return bmp
@@ -521,7 +521,10 @@ internal class HopArtworkRepository(
         return bmp
     }
 
-    private fun notifyChanged() { _version.update { it + 1L } }
+    @Synchronized private fun notifyChanged(albumKey: String? = null) {
+        _version.update { it + 1L }
+        revisions.publish(albumKey, _version.value)
+    }
 
     companion object {
         private const val MAX_AMBIGUOUS_ENTRIES = 128

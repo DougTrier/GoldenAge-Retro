@@ -145,6 +145,21 @@ internal class HopNetworkIndexDb(context: Context) :
             )
             """.trimIndent(),
         )
+        HopSearch.install(db)
+    }
+
+    fun musicMatches(
+        roots: Set<String>, availability: Map<String, Boolean>, match: String,
+        after: Long, signal: android.os.CancellationSignal,
+    ): List<Pair<Long, HopTrack>> {
+        if (roots.isEmpty() || match.isEmpty()) return emptyList()
+        val sql = HopSearch.NETWORK.replace("@roots", roots.joinToString(",") { "?" })
+        val args = listOf(match, after.toString()) + roots + roots + (HopSearch.PAGE + 1).toString()
+        return readableDatabase.rawQuery(sql, args.toTypedArray(), signal).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(cursor.getLong(0) to readTrack(cursor, availability))
+            }
+        }
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -668,16 +683,25 @@ internal class HopNetworkIndexDb(context: Context) :
         val profileId = c.getString(c.getColumnIndexOrThrow("profile_id"))
         val available = availabilityByProfile[profileId] ?: true
         val scJson = c.getString(c.getColumnIndexOrThrow("sidecars_json"))
+        val path = c.getString(c.getColumnIndexOrThrow("rel_path"))
+        val title = c.getString(c.getColumnIndexOrThrow("title"))
+        val artist = c.getString(c.getColumnIndexOrThrow("artist"))
+        val file = c.getString(c.getColumnIndexOrThrow("file_name"))
+        // Existing scans may have put the trailing artist in the title. Correct only
+        // unambiguous filename-derived rows without reopening files or invalidating the index.
+        val reversed = title.length >= 2 && file.endsWith(" - $title." + file.substringAfterLast('.'), true) &&
+            HopNetworkScanner.titleFirstArtist(path, file.substringBeforeLast('.')) != null &&
+            artist.isNotBlank() && file.contains("$artist - $title", ignoreCase = true)
         return HopTrack(
             uri = Uri.parse(c.getString(c.getColumnIndexOrThrow("uri"))),
-            fileName = c.getString(c.getColumnIndexOrThrow("file_name")),
-            title = c.getString(c.getColumnIndexOrThrow("title")),
-            artist = c.getString(c.getColumnIndexOrThrow("artist")),
-            album = c.getString(c.getColumnIndexOrThrow("album")),
+            fileName = file,
+            title = if (reversed) artist else title,
+            artist = if (reversed) title else artist,
+            album = HopNetworkScanner.discAlbum(path.substringBeforeLast('/', ""), c.getString(c.getColumnIndexOrThrow("album"))),
             trackNumber = c.getInt(c.getColumnIndexOrThrow("track_number")),
             discNumber = c.getInt(c.getColumnIndexOrThrow("disc_number")).coerceAtLeast(1),
             folderArtUri = c.getString(c.getColumnIndexOrThrow("folder_art_uri"))?.takeIf { it.isNotEmpty() }?.let(Uri::parse),
-            albumArtist = c.getString(c.getColumnIndexOrThrow("album_artist")),
+            albumArtist = if (reversed) title else c.getString(c.getColumnIndexOrThrow("album_artist")),
             year = c.getString(c.getColumnIndexOrThrow("year")),
             backArtUri = c.getString(c.getColumnIndexOrThrow("back_art_uri"))?.takeIf { it.isNotEmpty() }?.let(Uri::parse),
             durationSeconds = c.getDouble(c.getColumnIndexOrThrow("duration_sec")),
@@ -687,7 +711,7 @@ internal class HopNetworkIndexDb(context: Context) :
             sourceKind = HopSourceKind.parse(c.getString(c.getColumnIndexOrThrow("source_kind"))),
             sourceName = c.getString(c.getColumnIndexOrThrow("source_name")),
             sourceAvailable = available,
-            canonicalSourcePath = c.getString(c.getColumnIndexOrThrow("rel_path")),
+            canonicalSourcePath = path,
             canonicalFileKey = c.getString(c.getColumnIndexOrThrow("canonical_key")),
             genre = c.getString(c.getColumnIndexOrThrow("genre")),
             sourceSizeBytes = c.getLong(c.getColumnIndexOrThrow("file_size")).takeIf { it > 0L } ?: -1L,
@@ -706,7 +730,7 @@ internal class HopNetworkIndexDb(context: Context) :
 
     companion object {
         const val DB_NAME = "hop_network_index.db"
-        private const val DB_VERSION = 4
+        private const val DB_VERSION = 5
         /** Bounded default UI hydration window so 75k+ NAS tracks never stall or OOM the launcher. */
         const val DEFAULT_UI_TRACK_WINDOW = 2000
 

@@ -9,6 +9,10 @@
 
 package com.goldenageretro.launcher.hop
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -389,14 +393,14 @@ private fun ProfileOverviewCard(
             BasicText(badgeText, style = TextStyle(color = badgeColor, fontWeight = FontWeight.ExtraBold, fontSize = 10.5.sp))
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Action("+ Add Folder", theme, primary = true, compact = true, action = onAddFolder)
+            Action("+ Add Folders", theme, primary = true, compact = true, action = onAddFolder)
             Action(if (profile.enabled) "Disconnect" else "Reconnect", theme, compact = true, action = onToggleConnect)
             Action("Edit", theme, compact = true, action = onEdit)
             Action("Remove", theme, compact = true, action = onRemoveProfile)
         }
         if (roots.isEmpty()) {
             BasicText(
-                "No music folders selected on this server yet. Tap '+ Add Folder' to browse shares without re-entering credentials.",
+                "No music folders selected on this server yet. Tap '+ Add Folders' to browse shares without re-entering credentials.",
                 style = TextStyle(color = NetMuted, fontSize = 11.sp),
             )
         } else {
@@ -643,7 +647,7 @@ private fun formatSavedProfileMessage(receipt: HopSavedProfileReceipt): String {
         root != null && receipt.scanAdmission == HopScanAdmission.ROOT_DISABLED ->
             "Saved ${prof.displayName}. Folder '${root.displayName}' is disabled — enable it to scan."
         root != null -> "Saved ${prof.displayName} (${root.displayName})."
-        else -> "Saved ${prof.displayName}. Tap '+ Add Folder' to choose music folders."
+        else -> "Saved ${prof.displayName}. Tap '+ Add Folders' to choose music folders."
     }
 }
 
@@ -744,97 +748,221 @@ private fun NetworkBrowseSavedBody(
     onFolderAdded: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var curShare by remember { mutableStateOf(initialShare) }
-    var curSub by remember { mutableStateOf(initialSubfolder) }
-    val browsedEndpointFingerprint = remember(profile.id, profile.endpointFingerprint) { profile.endpointFingerprint }
-    var folders by remember { mutableStateOf<List<String>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    fun load(sh: String, sub: String, force: Boolean = false) {
-        if (loading && !force) return
-        loading = true; error = null
-        scope.launch {
-            val res = manager.browseProfile(profile.id, sh, sub)
-            loading = false
-            when (res) {
-                is HopNetworkOpResult.Ok -> { curShare = sh; curSub = sub; folders = res.value }
-                is HopNetworkOpResult.Failed -> { error = res.message; folders = emptyList() }
+    // Replacing a profile resets every draft and cancels its old browse, even if its ID is reused.
+    androidx.compose.runtime.key(profile.id, profile.endpointFingerprint) {
+        val scope = rememberCoroutineScope()
+        val roots by manager.rootsFlow.collectAsState()
+        val saved = remember(roots, profile.id) {
+            roots.filter { it.profileId == profile.id }.mapTo(hashSetOf()) { it.canonicalRootPath }
+        }
+        var path by remember { mutableStateOf(HopFolderChoice(initialShare, initialSubfolder)) }
+        var selection by remember { mutableStateOf(HopFolderSelection()) }
+        var folders by remember { mutableStateOf<List<String>>(emptyList()) }
+        var loading by remember { mutableStateOf(true) }
+        var saving by remember { mutableStateOf(false) }
+        var reviewing by remember { mutableStateOf(false) }
+        var error by remember { mutableStateOf<String?>(null) }
+        var listed by remember { mutableStateOf(false) }
+        fun load(next: HopFolderChoice) {
+            if (saving) return
+            loading = true
+            error = null
+            scope.launch {
+                try {
+                    when (val result = manager.browseProfile(profile.id, next.share, next.subfolder)) {
+                        is HopNetworkOpResult.Ok -> {
+                            path = next
+                            folders = result.value
+                            listed = true
+                        }
+                        is HopNetworkOpResult.Failed -> error = result.message
+                    }
+                } finally { loading = false }
             }
         }
-    }
-    androidx.compose.runtime.LaunchedEffect(profile.id) { load(initialShare, initialSubfolder, force = true) }
-
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) {
-                BasicText("ADD FOLDER ON ${profile.displayName.uppercase()}", style = TextStyle(color = NetGold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 14.sp))
-                val pathLabel = buildString {
-                    append("\\\\").append(profile.host)
-                    if (curShare.isNotEmpty()) append("\\").append(curShare)
-                    if (curSub.isNotEmpty()) append("\\").append(curSub.replace('/', '\\'))
-                }
-                BasicText(
-                    pathLabel,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = NetMuted, fontSize = 11.sp),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (curSub.isNotEmpty() || (profile.boundShare.isEmpty() && curShare.isNotEmpty())) {
-                    Action("Up", theme, compact = true) {
-                        if (curSub.isNotEmpty()) load(curShare, curSub.substringBeforeLast('/', ""))
-                        else load("", "")
+        LaunchedEffect(Unit) { load(path) }
+        fun submit(snapshot: HopFolderSelection) {
+            if (saving || loading || snapshot.folders.isEmpty()) return
+            saving = true
+            error = null
+            scope.launch {
+                try {
+                    when (val result = manager.addSelectedFolders(profile, snapshot)) {
+                        is HopNetworkOpResult.Ok -> onFolderAdded(result.value)
+                        is HopNetworkOpResult.Failed -> error = result.message
                     }
+                } finally { saving = false }
+            }
+        }
+        val canGoUp = path.subfolder.isNotEmpty() || (profile.boundShare.isEmpty() && path.share.isNotEmpty())
+        fun back() {
+            when {
+                saving -> Unit
+                reviewing -> reviewing = false
+                loading -> onBack()
+                canGoUp -> load(if (path.subfolder.isEmpty()) HopFolderChoice("") else path.copy(subfolder = path.subfolder.substringBeforeLast('/', "")))
+                else -> onBack()
+            }
+        }
+        androidx.activity.compose.BackHandler { back() }
+        val count = selection.folders.size
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    BasicText(if (reviewing) "SELECTED FOLDERS" else "ADD MUSIC FOLDERS", style = TextStyle(
+                        color = NetGold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 14.sp,
+                    ))
+                    BasicText(if (reviewing) profile.displayName else "${profile.displayName} / ${path.path}",
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(color = NetMuted, fontSize = 11.sp))
                 }
-                if (curShare.isNotEmpty()) {
-                    Action("Add This Folder", theme, primary = true, compact = true) {
-                        scope.launch {
-                            when (
-                                val res = manager.addFolderRoot(
-                                    profileId = profile.id,
-                                    share = curShare,
-                                    subfolder = curSub,
-                                    recursive = true,
-                                    triggerScan = true,
-                                    expectedEndpointFingerprint = browsedEndpointFingerprint,
+                if (!saving) {
+                    if (!loading && (reviewing || canGoUp)) Action(if (reviewing) "Browse" else "Up", theme, compact = true) { back() }
+                    Action("Cancel", theme, compact = true, action = onBack)
+                }
+            }
+            error?.let { BasicText(it, style = TextStyle(color = NetRed, fontSize = 12.sp)) }
+            when {
+                saving -> BasicText("Saving folders…", style = TextStyle(color = NetMuted))
+                loading -> BasicText("Loading folders…", style = TextStyle(color = NetMuted))
+                !listed -> Action("Retry", theme, compact = true) { if (!loading) load(path) }
+                else -> {
+                    val choices = remember(path, folders) {
+                        folders.mapNotNull { name ->
+                            if (path.share.isEmpty()) HopNetworkPaths.sanitizeShareName(name)?.let { HopFolderChoice(it) }
+                            else path.child(name)
+                        }.distinctBy { it.key }
+                    }
+                    val canSelect = path.share.isNotEmpty()
+                    val selectable = remember(choices, saved) { choices.filterNot { it.key in saved } }
+                    val items = if (reviewing) selection.folders else choices
+                    androidx.compose.runtime.key(path, reviewing) {
+                        LazyColumn(
+                            Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 340.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            if (items.isEmpty()) item {
+                                BasicText(if (canSelect) "No subfolders here." else "No available shares.", style = TextStyle(color = NetMuted))
+                            }
+                            items(items, key = { it.key }) { item ->
+                                FolderChoiceRow(
+                                    theme, item, reviewing, canSelect || reviewing, item.key in saved,
+                                    selection.selected(item), selection.covered(item),
+                                    onOpen = { if (!loading && !saving) load(item) },
+                                    onToggle = {
+                                        if (!loading && !saving) {
+                                            selection = selection.toggle(item)
+                                            if (selection.folders.isEmpty()) reviewing = false
+                                            error = null
+                                        }
+                                    },
                                 )
-                            ) {
-                                is HopNetworkOpResult.Ok -> onFolderAdded(res.value.userMessage())
-                                is HopNetworkOpResult.Failed -> error = res.message
                             }
                         }
                     }
+                    FolderChoiceActions(
+                        theme, count, reviewing, path.takeIf { canSelect && it.key !in saved },
+                        canSelect && !reviewing && selectable.any { !selection.selected(it) && !selection.covered(it) },
+                        onSelectAll = {
+                            selection = selectable.fold(selection) { draft, item ->
+                                if (draft.selected(item)) draft else draft.toggle(item)
+                            }
+                        },
+                        onClear = { selection = HopFolderSelection(); reviewing = false; error = null },
+                        onReview = { reviewing = true },
+                        onSubmit = { submit(if (count == 0) selection.toggle(path) else selection) },
+                    )
                 }
-                Action("Back", theme, compact = true, action = onBack)
             }
         }
-        error?.let { BasicText(it, style = TextStyle(color = NetRed, fontSize = 11.5.sp)) }
-        if (loading) {
-            BasicText("Loading folders via encrypted SMB 3.1.1...", style = TextStyle(color = NetMuted, fontSize = 12.sp))
-        } else if (folders.isEmpty() && error == null) {
-            BasicText("No subfolders here. Tap 'Add This Folder' to index audio files in this directory.", style = TextStyle(color = NetMuted, fontSize = 12.sp))
-        } else {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                items(folders) { name ->
-                    Box(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(NetCardBg)
-                            .border(1.dp, NetBorder.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-                            .clickable {
-                                if (curShare.isEmpty()) load(name, "")
-                                else {
-                                    val next = HopNetworkPaths.joinRelative(curSub, name) ?: return@clickable
-                                    load(curShare, next)
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                    ) {
-                        BasicText(if (curShare.isEmpty()) "◎ $name" else "▸ $name", style = TextStyle(color = NetCream, fontSize = 12.5.sp))
-                    }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FolderChoiceActions(
+    theme: Theme,
+    count: Int,
+    reviewing: Boolean,
+    current: HopFolderChoice?,
+    showAll: Boolean,
+    onSelectAll: () -> Unit,
+    onClear: () -> Unit,
+    onReview: () -> Unit,
+    onSubmit: () -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (count > 0) {
+            Action(if (count == 1) "Add 1 folder" else "Add $count folders", theme, primary = true, compact = true, action = onSubmit)
+            if (!reviewing) Action("Review", theme, compact = true, action = onReview)
+            Action("Clear", theme, compact = true, description = "Clear selection", action = onClear)
+        } else if (current != null) {
+            Action("Add this folder", theme, compact = true, action = onSubmit)
+        }
+        if (showAll) Action("Select all here", theme, compact = true, action = onSelectAll)
+    }
+}
+
+@Composable
+private fun FolderChoiceRow(
+    theme: Theme,
+    folder: HopFolderChoice,
+    reviewing: Boolean,
+    canSelect: Boolean,
+    saved: Boolean,
+    selected: Boolean,
+    covered: Boolean,
+    onOpen: () -> Unit,
+    onToggle: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val label = if (reviewing) folder.path else folder.path.substringAfterLast('/')
+    val selectable = canSelect && !covered && (!saved || selected)
+    val interaction = when {
+        selectable -> Modifier.toggleable(value = selected, role = Role.Checkbox, onValueChange = { onToggle() })
+        else -> Modifier.clickable(onClick = onOpen)
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(6.dp))
+                .background(if (selected) NetGold.copy(alpha = 0.16f) else NetCardBg)
+                .border(if (focused) 2.dp else 1.dp, if (focused || selected) NetGold else NetBorder, RoundedCornerShape(6.dp))
+                .onFocusChanged { focused = it.isFocused }.then(interaction)
+                .heightIn(min = 44.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (selectable) {
+                Box(
+                    Modifier.size(21.dp).clip(RoundedCornerShape(4.dp))
+                        .background(if (selected) NetGold else NetPanelBg)
+                        .border(1.dp, if (selected) NetGold else NetMuted, RoundedCornerShape(4.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (selected) BasicText("✓", style = TextStyle(color = NetPanelBg, fontWeight = FontWeight.Bold))
                 }
             }
+            BasicText(
+                label, modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                style = TextStyle(color = NetCream, fontSize = 13.sp),
+            )
+            if (!selectable) {
+                BasicText(when {
+                    saved -> "Saved"
+                    covered -> "Included"
+                    else -> "Open ›"
+                }, style = TextStyle(color = NetGold, fontSize = 12.sp))
+            }
+        }
+        if (!reviewing && canSelect) {
+            Action("Open ›", theme, compact = true, description = "Open $label", action = onOpen)
         }
     }
 }

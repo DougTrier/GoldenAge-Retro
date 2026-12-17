@@ -16,6 +16,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GameDetailsTimeMachinePolicyTest {
+    @Test fun live07_emptyMetadataReleasesTheSpaceAbovePlay() {
+        val policy = GameDetailsTimeMachinePolicy
+        // 1240 x 1080 companion capture, including the 111 px Android navigation bar.
+        val remaining = 579 - 203
+        val full = 175
+        val short = 83
+        val controls = 397
+        assertTrue(policy.metadataReserve(remaining, false, false, full, short, controls) == 0)
+        assertTrue(policy.metadataReserve(remaining, false, true, full, short, controls) == 75)
+        assertTrue(policy.metadataReserve(remaining, true, true, full, short, controls) == short)
+        val immersive = remaining + 111
+        assertTrue(immersive - policy.metadataReserve(immersive, true, true, full, short, controls) >= controls)
+        assertTrue(policy.metadataReserve(850, true, true, full, short, controls) == full)
+        assertTrue(policy.metadataReserve(0, true, true, full, short, controls) == 0)
+    }
+
 
     @Test
     fun pairsSettingsAndPlayWithOnFlip2AndThorWidths() {

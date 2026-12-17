@@ -16,7 +16,7 @@ import android.system.OsConstants
 import java.io.IOException
 import java.nio.file.DirectoryIteratorException
 import kotlin.coroutines.CoroutineContext
-import kotlinx.coroutines.Dispatchers
+import com.goldenageretro.persistence.CredentialIo
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -24,7 +24,7 @@ import kotlinx.coroutines.withContext
 /** Shared read-only Android failure boundary; cancellation/programming errors are not partial success. */
 internal object VaultObservationBoundary {
     suspend fun <T> read(context: Context, action: (CoroutineContext) -> T): VaultFileResult<T> =
-        withContext(Dispatchers.IO) {
+        withContext(CredentialIo) {
             try {
                 demand(!context.isDeviceProtectedStorage, VaultFileFailure.InvalidInput)
                 demand(context.getSystemService(UserManager::class.java)?.isUserUnlocked == true,

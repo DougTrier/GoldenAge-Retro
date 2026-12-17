@@ -366,7 +366,7 @@ internal class DurableStore private constructor(private val context: Context, pr
     private suspend fun <T> transaction(caller: CoroutineContext?,
         block: suspend PooledConnection.(StoreMeta) -> T, formatBatch: Boolean = false,
         traceFormatRoot: Boolean = false, cancellableStampWait: Boolean = false): T =
-        withContext(if (cancellableStampWait) Dispatchers.IO else NonCancellable + Dispatchers.IO) {
+        withContext(if (cancellableStampWait) StoreIo else NonCancellable + StoreIo) {
             val requested = ScanTrace.walkStarted()
             val writerRequestedAt = System.nanoTime()
             withTransactionAdmission(cancellableStampWait) { writerAcquiredAt ->
@@ -597,7 +597,7 @@ internal class DurableStore private constructor(private val context: Context, pr
     private suspend fun <T, R> withProviderObservation(read: suspend (PooledConnection, StoreMeta) -> T,
         action: suspend (T) -> R): R {
         coroutineContext.ensureActive()
-        return withContext(NonCancellable + Dispatchers.IO) {
+        return withContext(NonCancellable + CredentialIo) {
             admission.withLock {
                 check(!closed)
                 if (recovering) throw DatabaseRecoveryRequired("Recovery inspection is active")

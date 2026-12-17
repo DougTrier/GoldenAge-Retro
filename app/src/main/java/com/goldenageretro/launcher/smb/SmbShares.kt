@@ -89,16 +89,16 @@ internal class SmbShares private constructor(context: Context,
     private class ShareConnections {
         // Two stable file lanes permit independent descriptors to progress without sharing a wire session.
         // Lane locks live as long as this registration, including across a reconnect or a credential change.
-        val files = listOf(HashMap<String, SmbClient>(), HashMap<String, SmbClient>())
+        val files = listOf(SmbLane<SmbClient>(), SmbLane<SmbClient>())
         private var next = 0
-        @Synchronized fun fileLane(): HashMap<String, SmbClient> {
+        @Synchronized fun fileLane(): SmbLane<SmbClient> {
             val lane = files[next]
             next = (next + 1) % files.size
             return lane
         }
-        val listings = List(3) { HashMap<String, SmbClient>() }
+        val listings = List(3) { SmbLane<SmbClient>() }
         private var nextListing = 0
-        @Synchronized fun listingLane(): HashMap<String, SmbClient> {
+        @Synchronized fun listingLane(): SmbLane<SmbClient> {
             val lane = listings[nextListing]
             nextListing = (nextListing + 1) % listings.size
             return lane
@@ -236,9 +236,16 @@ internal class SmbShares private constructor(context: Context,
             ?: throw SmbFailure(SmbProblem.SignInRefused, "sign-in unavailable")
         when (val used = login.use(observed) { saved ->
             val (domain, user) = SmbCredentialAtomicity.signIn(saved.user, share.domain)
-            if (shareName == IPC) SmbClient.connectServer(share.host, share.port, user, domain, saved.key)
-            else SmbClient.connect(share.host, share.port, shareName, user, domain, saved.key) }) {
-            is CredentialResult.Success -> used.value
+            // Carry wire failures out as data. The vault maps thrown IOExceptions to
+            // credential failures, which otherwise labels an offline server as a bad login.
+            try {
+                Result.success(if (shareName == IPC) SmbClient.connectServer(share.host, share.port, user, domain, saved.key)
+                    else SmbClient.connect(share.host, share.port, shareName, user, domain, saved.key))
+            } catch (failure: SmbFailure) {
+                Result.failure(failure)
+            }
+        }) {
+            is CredentialResult.Success -> used.value.getOrThrow()
             else -> throw SmbFailure(SmbProblem.SignInRefused, "sign-in unavailable")
         }
     }
@@ -262,29 +269,27 @@ internal class SmbShares private constructor(context: Context,
 
     /** [action] on the share's connection; a dropped connection is made again once, then the failure stands. */
     private fun <T> withClient(id: String, shareName: String? = null, listing: Boolean = false,
-        files: HashMap<String, SmbClient>? = null, isCancelled: () -> Boolean = { false }, action: (SmbClient) -> T): T {
+        files: SmbLane<SmbClient>? = null, isCancelled: () -> Boolean = { false }, action: (SmbClient) -> T): T {
         val shareConnections = connections(id)
         val clients = if (listing) shareConnections.listingLane() else files ?: shareConnections.fileLane()
-        synchronized(clients) {
-            val share = entry(id)
-            val name = shareName ?: share.share
-            // A whole-server registration may browse many trees. Keep only one directory session per registration.
-            if (listing) clients.keys.filter { it != name }.forEach { clients.remove(it)?.close() }
-            for (attempt in 0..1) {
-                val client = clients[name]?.takeIf { it.isOpen } ?: try { connect(share, name).also { clients[name] = it } }
-                    catch (failure: SmbFailure) { throw failure }
-                    catch (failure: Exception) { throw SmbFailure(SmbProblem.SignInRefused, "sign-in unavailable", failure) }
-                try { return action(client) }
-                catch (failure: SmbFailure) {
-                    // A missing file or folder is an answer, not a broken connection: the session stays.
-                    if (failure.problem in setOf(SmbProblem.NotFound, SmbProblem.NotAFolder, SmbProblem.AccessDenied)) throw failure
-                    val dropped = failure.problem in setOf(SmbProblem.Unreachable, SmbProblem.TimedOut, SmbProblem.Closed)
-                    client.close(); clients.remove(name)
-                    if (!dropped || attempt == 1 || Thread.currentThread().isInterrupted || isCancelled()) throw failure
-                }
+        val name = shareName ?: entry(id).share
+        for (attempt in 0..1) {
+            try {
+                return clients.use(
+                    name, listing, isCancelled, valid = { entry(id) },
+                    open = {
+                        try { connect(entry(id), name) }
+                        catch (failure: SmbFailure) { throw failure }
+                        catch (failure: Exception) { throw SmbFailure(SmbProblem.SignInRefused, "sign-in unavailable", failure) }
+                    },
+                    alive = { it.isOpen }, close = SmbClient::close, action = action,
+                )
+            } catch (failure: SmbFailure) {
+                if (failure.problem !in setOf(SmbProblem.Unreachable, SmbProblem.TimedOut) ||
+                    attempt == 1 || Thread.currentThread().isInterrupted || isCancelled()) throw failure
             }
-            throw SmbFailure(SmbProblem.Closed)
         }
+        throw SmbFailure(SmbProblem.Closed)
     }
 
     private fun entry(id: String) = find(id) ?: throw SmbFailure(SmbProblem.NoSuchShare)
@@ -347,14 +352,13 @@ internal class SmbShares private constructor(context: Context,
             throw err
         }
         val cache = SmbReadAheadCache(size) { off, target, len ->
-            synchronized(files) {
-                try { file.read(off, target, 0, len) }
-                catch (failure: SmbFailure) {
-                    if (failure.problem !in setOf(SmbProblem.Unreachable, SmbProblem.TimedOut, SmbProblem.Closed)) {
-                        throw failure
-                    }
-                    try { file.close() } catch (_: java.io.IOException) { }
-                    val reopened = withClient(share, name, files = files) { it.openFile(inner) }
+            try { synchronized(files) { file.read(off, target, 0, len) } }
+            catch (failure: SmbFailure) {
+                if (failure.problem !in setOf(SmbProblem.Unreachable, SmbProblem.TimedOut, SmbProblem.Closed)) throw failure
+                try { synchronized(files) { file.close() } } catch (_: java.io.IOException) { }
+                // The descriptor HandlerThread serializes reads. Release the wire before reconnecting.
+                withClient(share, name, files = files) { client ->
+                    val reopened = client.openFile(inner)
                     if (reopened.size != size || (modified > 0L && reopened.modifiedMillis > 0L && reopened.modifiedMillis != modified)) {
                         runCatching { reopened.close() }
                         throw SmbFailure(SmbProblem.Closed, "remote file changed during streaming")
@@ -582,10 +586,7 @@ internal class SmbShares private constructor(context: Context,
             if (prune) connections.remove(id) else connections[id]
         } ?: return
         for (clients in shareConnections.files + shareConnections.listings) {
-            synchronized(clients) {
-                clients.values.forEach(SmbClient::close)
-                clients.clear()
-            }
+            clients.retire(SmbClient::close)
         }
     }
 

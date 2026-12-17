@@ -39,6 +39,7 @@ TRANSFER_PAGE_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/transfe
 TRANSFER_FOLDER_KT = ROOT / "app/src/main/java/com/goldenageretro/launcher/transfer/TransferFolderPage.kt"
 GB_TEST_CLASS = "com.goldenageretro.launcher.GateBlindBehavioralRegressionTest"
 EX_TEST_CLASS = "com.goldenageretro.launcher.ExploratoryAuditBehavioralRegressionTest"
+HOP_TEST_CLASS = "com.goldenageretro.launcher.hop.HopBuild43Test"
 FA_APP_TEST_CLASS = "com.goldenageretro.launcher.ForensicAuditBehavioralRegressionTest"
 FA_PERSIST_TEST_CLASS = "com.goldenageretro.persistence.ForensicPersistenceBehavioralRegressionTest"
 FA_BBS_TEST_CLASS = "com.goldenageretro.bbs.ForensicBbsBehavioralRegressionTest"
@@ -73,6 +74,52 @@ def _insert_track(db: sqlite3.Connection, values: dict[str, object]) -> None:
     cols = list(db.execute("PRAGMA table_info(net_tracks)"))
     row = [values.get(c[1], "" if c[2] == "TEXT" else 0) for c in cols]
     db.execute("INSERT INTO net_tracks VALUES (" + ",".join("?" * len(row)) + ")", row)
+
+
+def verify_music_search(src: str) -> None:
+    """Use the real schema and statements, including migration, replacement and pruning."""
+    hop = INDEX_DB_KT.parent
+    sql = dict(re.findall(r'const val (\w+) = "([^"]+)"', (hop / "HopSearch.kt").read_text(encoding="utf-8")))
+    db = _init_memory_db(src)
+    try:
+        _insert_track(db, dict(root_id="A", canonical_key="old", title="Previous"))
+        for step in ("CREATE", "FILL", "BEFORE", "INSERT", "UPDATE", "DELETE"):
+            db.execute(sql[step])
+        columns = [c[1] for c in db.execute("PRAGMA table_info(net_tracks)")]
+        def row(key, root="A", depth=1):
+            info = dict(root_id=root, canonical_key=str(key), title=f"Melody {key}",
+                        album=f"Volume {key // 100}", artist="Björk" if key == 75552 else "Test",
+                        root_specificity=depth, album_artist="Compilation")
+            return tuple(info.get(c, "") for c in columns)
+
+        insert = "INSERT OR REPLACE INTO net_tracks VALUES (" + ",".join("?" * len(columns)) + ")"
+        db.executemany(insert, (row(i) for i in range(1, 75553)))
+        db.execute(insert, row(75552, "B", 2))
+        db.execute(insert, row(75552, "inactive", 3))
+        def page(match, after=0):
+            return list(db.execute(sql["NETWORK"].replace("@roots", "?,?"),
+                                   (match, after, "A", "B", "A", "B", 41)))
+
+        if len(page('"Previ*"')) != 1:
+            raise AssertionError("missing build 42 backfill")
+        tail = page('"bjor*" "75552*"')
+        if len(tail) != 1 or tail[0][1] != "B":
+            raise AssertionError("artist, accent, late root or enabled-root dedup failure")
+        first = page('"Volu*" "755"')
+        second = page('"Volu*" "755"', first[39][0])
+        if len(first) != 41 or first[40] != second[0] or set(first[:40]).intersection(second):
+            raise AssertionError("missing or repeated page boundary")
+        db.execute(insert, row(10))
+        db.execute("UPDATE net_tracks SET title='Edited' WHERE canonical_key='10'")
+        db.execute("DELETE FROM net_tracks WHERE canonical_key='old'")
+        if len(page('"Edited"')) != 1 or page('"Previ*"') or db.execute(
+                "SELECT COUNT(*) FROM music_fts").fetchone()[0] != 75554:
+            raise AssertionError("stale search rows after replacement, edit or removal")
+        if len(list(db.execute(sql["LOCAL"], ('"Compil*"', 0, 41)))) != 41:
+            raise AssertionError("album artist prefix failed")
+        print("PASS Hop FTS4 migration, 75,552 tracks, replacement, pruning and pagination")
+    finally:
+        db.close()
 
 
 def verify_sqlite_browse_and_discover(src: str) -> None:
@@ -689,6 +736,7 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
         EX_TEST_CLASS,
         "--tests",
         FA_APP_TEST_CLASS,
+        "--tests", HOP_TEST_CLASS,
         ":core:persistence:testDebugUnitTest",
         "--rerun",
         "--tests",
@@ -723,6 +771,8 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
         + [f"fd{i:02d}_" for i in (2, 3, 4, 5, 6, 7, 8, 11, 12)]
         + ["x01_", "x02_", "x07_"],
     )
+    fa_app += _verify_junit_receipt(ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{HOP_TEST_CLASS}.xml",
+                                    [f"hop43_{i}_" for i in range(1, 25)])
     fa_persist = _verify_junit_receipt(FA_PERSIST_JUNIT_XML, ["fa01_", "fa02_"])
     fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_", "fd09_"])
     fa_bbs_android = _verify_junit_receipt(FA_BBS_ANDROID_JUNIT_XML, ["fd10_"])
@@ -735,6 +785,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     src = INDEX_DB_KT.read_text(encoding="utf-8")
+    verify_music_search(src)
     verify_sqlite_browse_and_discover(src)
     verify_sqlite_interrupted_scan_recovery(src)
     verify_sqlite_library_clear_coalescing()

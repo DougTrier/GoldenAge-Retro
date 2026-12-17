@@ -41,8 +41,32 @@ internal fun GameDetailsWindow(onDismiss: () -> Unit, content: @Composable () ->
     if (LocalGameDetailsReadOnly.current) {
         CompositionLocalProvider(LocalSurfaceElement provides ThemeElement.DIALOG, content = content)
     } else CompanionDialog(onDismissRequest = onDismiss) {
+        KeepCompanionDetailsImmersive()
         LibraryDialogInput()
         content()
+    }
+}
+
+/** The details dialog owns its own window while the companion Activity has lost focus. */
+@Composable
+private fun KeepCompanionDetailsImmersive() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    if (androidx.activity.compose.LocalActivity.current !is CompanionActivity && LocalCompanionEntry.current == null) return
+    androidx.compose.runtime.DisposableEffect(view) {
+        val window = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+        val observer = view.viewTreeObserver
+        val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (focused && window != null) {
+                val bars = androidx.core.view.WindowInsetsControllerCompat(window, view)
+                bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        observer.addOnWindowFocusChangeListener(focus)
+        if (view.hasWindowFocus()) focus.onWindowFocusChanged(true)
+        onDispose {
+            if (observer.isAlive) observer.removeOnWindowFocusChangeListener(focus)
+        }
     }
 }
 

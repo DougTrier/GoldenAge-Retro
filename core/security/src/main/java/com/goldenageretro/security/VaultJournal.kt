@@ -23,7 +23,7 @@ import com.goldenageretro.security.VaultResultAccess.cryptoValue
 import com.goldenageretro.security.VaultResultAccess.fileValue
 import java.security.MessageDigest
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
+import com.goldenageretro.persistence.CredentialIo
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.coroutineScope
@@ -361,7 +361,7 @@ internal class VaultJournal private constructor(
                     lease.ensureCurrent()
                     VaultJournalProbe.reached(VaultJournalStep.ProviderLeaseReady)
                     try {
-                        withContext(Dispatchers.IO) {
+                        withContext(CredentialIo) {
                             requireCurrentRoute()
                             fileValue(files.checkJournal(location.vault))
                         }
@@ -735,7 +735,7 @@ internal class VaultJournal private constructor(
         currentCoroutineContext().ensureActive()
         if (!admission.tryLock()) return failure(VaultJournalFailure.Busy)
         return try {
-            withContext(NonCancellable + Dispatchers.IO) {
+            withContext(NonCancellable + CredentialIo) {
                 if (closed || closing && !allowClosing) return@withContext failure(VaultJournalFailure.Closed)
                 try {
                     if (!allowClosing) requireCurrentRoute()
@@ -797,7 +797,7 @@ internal class VaultJournal private constructor(
             else VaultJournalResult.Success(Unit)
         }
 
-        private suspend fun cached(context: Context): Boolean = withContext(Dispatchers.IO) {
+        private suspend fun cached(context: Context): Boolean = withContext(CredentialIo) {
             val path = runCatching { context.noBackupFilesDir.canonicalPath }.getOrNull()
                 ?: return@withContext false
             synchronized(owners) { owners.containsKey(path) }
@@ -869,7 +869,7 @@ internal class VaultJournal private constructor(
             currentCoroutineContext().ensureActive()
             if (!opening.tryLock()) return failure(VaultJournalFailure.Busy)
             return try {
-                val execution = if (writing) NonCancellable + Dispatchers.IO else Dispatchers.IO
+                val execution = if (writing) NonCancellable + CredentialIo else CredentialIo
                 withContext(execution) {
                     try {
                         val path = context.noBackupFilesDir.canonicalPath
@@ -891,7 +891,7 @@ internal class VaultJournal private constructor(
             currentCoroutineContext().ensureActive()
             if (!opening.tryLock()) return failure(VaultJournalFailure.Busy)
             return try {
-                withContext(NonCancellable + Dispatchers.IO) {
+                withContext(NonCancellable + CredentialIo) {
                     var database: VaultDatabase? = null
                     var driver: OwnedSqliteDriver? = null
                     var retained = false
@@ -939,7 +939,7 @@ internal class VaultJournal private constructor(
                                 }
                             })
                             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-                            .setQueryCoroutineContext(Dispatchers.IO).build()
+                            .setQueryCoroutineContext(CredentialIo).build()
                         database = db
                         val owner = VaultJournal(context, files, location, db, ownedDriver, path, startup)
                         owner.requireCurrentRoute()

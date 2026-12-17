@@ -31,7 +31,6 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 internal class DatabaseRecoveryRequired(message: String) : IOException(message)
@@ -68,7 +67,7 @@ internal object DatabaseGenerations {
                 .addCallback(LibraryMembershipEpoch)
                 .addCallback(LibraryFolderChoiceEpoch)
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
-                .setQueryCoroutineContext(Dispatchers.IO)
+                .setQueryCoroutineContext(StoreIo)
             if (stagedMigration) builder.addMigrations(SchemaOneToTwo, SchemaTwoToThree, SchemaThreeToFour,
                 SchemaFourToFive, SchemaFiveToSix, SchemaSixToSeven, SchemaSevenToEight, SchemaEightToNine, SchemaNineToTen,
                 SchemaTenToEleven, SchemaElevenToTwelve, SchemaTwelveToThirteen, SchemaThirteenToFourteen,
@@ -82,7 +81,7 @@ internal object DatabaseGenerations {
         } finally { if (!attached) driver.close() }
     }
 
-    suspend fun prepare(context: Context, name: String): File = withContext(Dispatchers.IO) {
+    suspend fun prepare(context: Context, name: String): File = withContext(StoreIo) {
         val root = directory(context, name)
         makeDirectory(root)
         val pointer = File(root, "active.record")

@@ -116,7 +116,7 @@ internal fun HopFullscreenMediaShowcase(
     val view = LocalView.current
     val vuMeasurer = rememberTextMeasurer(cacheSize = 24)
     val repo = remember(context) { HopArtworkRepository.shared(context) }
-    val artVer by repo.version.collectAsState()
+    val artVer = repo.albumVersion(album.key)
     val resolved by produceState(initialValue = HopResolvedArt(), key1 = album.key, key2 = artVer) {
         value = repo.resolveLocalFirst(context, album, detail = true)
     }

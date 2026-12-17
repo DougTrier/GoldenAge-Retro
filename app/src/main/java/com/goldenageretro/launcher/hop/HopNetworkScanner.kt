@@ -23,8 +23,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -158,6 +158,12 @@ internal class HopNetworkScanner(
 
     @Volatile
     var playbackPriorityActive: Boolean = false
+        set(value) {
+            if (value && !field) resumeScanAt = android.os.SystemClock.elapsedRealtime() + 1_500L
+            field = value
+        }
+    @Volatile private var resumeScanAt = 0L
+    private val priorityGate = Semaphore(1)
 
     fun deleteCache(rootId: String) {
         runCatching { db.deleteRootIndex(rootId) }
@@ -306,7 +312,7 @@ internal class HopNetworkScanner(
             onProgress = onProgress,
         )
         val work = Channel<FolderFrame>(Channel.UNLIMITED)
-        val playbackGate = Semaphore(1)
+        val playbackGate = priorityGate
 
         val initialAlbum = root.subfolder.substringAfterLast('/').ifEmpty { root.share }
         state.pendingDirs.set(1)
@@ -315,7 +321,7 @@ internal class HopNetworkScanner(
         try {
             coroutineScope {
                 repeat(MAX_SMB_LIST_WORKERS) {
-                    launch(Dispatchers.IO) {
+                    launch(HopBackground.scan) {
                         runWorkerLoop(
                             shares = shares,
                             profile = profile,
@@ -388,6 +394,9 @@ internal class HopNetworkScanner(
                 val children = if (playbackPriorityActive || ScanPacing.throttled) {
                     // Yield to active audio playback or foreground emulator: serialize onto 1 lane + 50ms pause.
                     playbackGate.withPermit {
+                        while (playbackPriorityActive && android.os.SystemClock.elapsedRealtime() < resumeScanAt) {
+                            delay(50)
+                        }
                         delay(PLAYBACK_YIELD_MS)
                         listDirectory(shares, profile, root, wholeServer, frame, canceller, state)
                     }
@@ -554,7 +563,7 @@ internal class HopNetworkScanner(
         if (audioFiles.isEmpty()) return emptyList()
         val existingStamps = db.loadFolderStamps(root.id, frame.relPath)
         val inferredArtist = inferFolderArtist(frame.depth, folderName, frame.parentArtist)
-        val inferredAlbum = inferFolderAlbum(folderName, frame.parentAlbum)
+        val inferredAlbum = discAlbum(frame.relPath, inferFolderAlbum(folderName, frame.parentAlbum))
         val inferredYear = HopMediaMetadata.extractYear(folderName)
             .ifEmpty { HopMediaMetadata.extractYear(frame.parentAlbum) }
         val out = ArrayList<HopNetworkIndexDb.BatchRow>(audioFiles.size)
@@ -711,6 +720,15 @@ internal class HopNetworkScanner(
             return NOISE_TAIL.replace(raw, " ").trim().ifEmpty { raw }
         }
 
+        // "Disc 1" identifies a position within a release, never the release itself.
+        // Resolve against the share-relative folder so scanning a nested root and its
+        // parent produces the same identity. Leave unrelated album titles untouched.
+        internal fun discAlbum(folder: String, album: String): String {
+            if (!DISC_REGEX.matches(album) || !DISC_REGEX.matches(folder.substringAfterLast('/'))) return album
+            val parent = folder.substringBeforeLast('/', "").substringAfterLast('/')
+            return if (parent.isBlank()) album else inferFolderAlbum(parent, album)
+        }
+
         private fun cleanArtistSegment(raw: String): String {
             val cleaned = raw
                 .replace(Regex("\\s*-?\\s*Discography.*$", RegexOption.IGNORE_CASE), "")
@@ -719,6 +737,17 @@ internal class HopNetworkScanner(
                 .replace(Regex("^\\d{4}\\s*-\\s*"), "")
                 .trim()
             return NOISE_TAIL.replace(cleaned, " ").trim()
+        }
+
+        // A title-first filename is ambiguous unless its trailing artist is corroborated by
+        // the album directory. Use the same rule for child roots, disc folders and cached rows.
+        internal fun titleFirstArtist(path: String, stem: String): String? {
+            val artist = stem.substringAfterLast(" - ", "").trim()
+            if (artist.length < 2 || artist.all(Char::isDigit)) return null
+            val folder = path.substringBeforeLast('/', "")
+            val leaf = folder.substringAfterLast('/')
+            val album = if (DISC_REGEX.matches(leaf)) folder.substringBeforeLast('/', "").substringAfterLast('/') else leaf
+            return artist.takeIf { album.startsWith("$artist - ", ignoreCase = true) }
         }
 
         internal fun parseAudioFileMetadata(
@@ -735,7 +764,10 @@ internal class HopNetworkScanner(
             val (artist, title) = if (" - " in remainder) {
                 val left = remainder.substringBefore(" - ").trim()
                 val right = remainder.substringAfter(" - ").trim()
-                if (folderArtist.isNotBlank() && left.equals(folderArtist, ignoreCase = true)) {
+                val trailingArtist = titleFirstArtist(relPath, remainder)
+                if (trailingArtist != null && !left.equals(trailingArtist, ignoreCase = true)) {
+                    trailingArtist to remainder.substringBeforeLast(" - ").trim()
+                } else if (folderArtist.isNotBlank() && left.equals(folderArtist, ignoreCase = true)) {
                     folderArtist to right
                 } else if (folderArtist.isBlank() && left.length >= 2 && right.length >= 2) {
                     left to right

@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -46,7 +45,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -179,12 +177,15 @@ internal fun HopCdPlayerStage(
     val view = LocalView.current
     val measurer = rememberTextMeasurer(cacheSize = 24)
     val repo = remember(context) { HopArtworkRepository.shared(context) }
-    val artVer by repo.version.collectAsState()
-    val resolvedDiscArt by produceState(initialValue = HopResolvedArt(), key1 = activeAlbum?.key, key2 = artVer) {
-        value = activeAlbum?.let { repo.resolveLocalFirst(context, it, detail = true) } ?: HopResolvedArt()
+    val artVer = repo.albumVersion(activeAlbum?.key)
+    val loaded = activeAlbum?.takeIf { table.record != null }
+    val resolvedDiscArt by androidx.compose.runtime.key(loaded?.key, loaded?.coverTrack?.uri) {
+        produceState(initialValue = HopResolvedArt(), key1 = artVer) {
+            if (loaded != null) value = repo.resolveLocalFirst(context, loaded, detail = true)
+        }
     }
-    LaunchedEffect(activeAlbum?.key) {
-        activeAlbum?.let { repo.requestOnlineEnrichment(context, it) }
+    LaunchedEffect(loaded?.key) {
+        loaded?.let { repo.requestOnlineEnrichment(context, it) }
     }
     val discCoverArt = resolvedDiscArt.cdDiscArt ?: resolvedDiscArt.cdFrontDetail ?: resolvedDiscArt.frontDetail ?: resolvedDiscArt.frontThumb ?: table.record?.info?.art
     var frameTick by remember { mutableLongStateOf(0L) }
@@ -691,6 +692,7 @@ private fun DrawScope.drawMonochromeLcd(body: HopCdBodyRect, lcd: HopCdLcdSnapsh
  */
 @Composable
 internal fun HopCdJewelCaseView(
+    listState: androidx.compose.foundation.lazy.LazyListState,
     albums: List<HopAlbum>,
     art: HopArt,
     machine: HopCdMachine,
@@ -706,26 +708,14 @@ internal fun HopCdJewelCaseView(
     val context = LocalContext.current
     val view = LocalView.current
     val repo = remember(context) { HopArtworkRepository.shared(context) }
-    val artVer by repo.version.collectAsState()
     var inspectedKey by remember { mutableStateOf<String?>(null) }
     var showDataSide by remember { mutableStateOf(false) }
     var caseOpen by remember { mutableStateOf(false) }
     var phaseDeg by remember { mutableIntStateOf(18) }
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = machine.shelfScrollIndex,
-        initialFirstVisibleItemScrollOffset = machine.shelfScrollOffset,
-    )
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { (idx, off) ->
-                machine.shelfScrollIndex = idx
-                machine.shelfScrollOffset = off
-            }
-    }
-
     val inspected = remember(albums, inspectedKey) { albums.firstOrNull { it.key == inspectedKey } }
     LaunchedEffect(inspected != null) { onInspectingChanged(inspected != null) }
     if (inspected != null) {
+        val artVer = repo.albumVersion(inspected.key)
         val resolved by produceState(initialValue = HopResolvedArt(), key1 = inspected.key, key2 = artVer) {
             value = repo.resolveLocalFirst(context, inspected, detail = true)
         }
@@ -788,7 +778,6 @@ internal fun HopCdJewelCaseView(
                     art = art,
                     active = st != HopMediaCardStatus.CASED,
                     status = st,
-                    artVer = artVer,
                     fullWidth = true,
                     onQuickLoad = {
                         HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
@@ -823,7 +812,6 @@ internal fun HopCdJewelCaseView(
                     art = art,
                     active = st != HopMediaCardStatus.CASED,
                     status = st,
-                    artVer = artVer,
                     fullWidth = false,
                     onQuickLoad = {
                         HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
@@ -853,7 +841,6 @@ private fun HopCdJewelShelfCard(
     art: HopArt,
     active: Boolean,
     status: HopMediaCardStatus,
-    artVer: Long,
     fullWidth: Boolean = false,
     onQuickLoad: () -> Unit,
     onQuickUnload: () -> Unit,
@@ -862,6 +849,7 @@ private fun HopCdJewelShelfCard(
 ) {
     val context = LocalContext.current
     val repo = remember(context) { HopArtworkRepository.shared(context) }
+    val artVer = repo.albumVersion(album.key)
     val resolved by produceState(initialValue = HopResolvedArt(), key1 = album.key, key2 = artVer) {
         value = repo.resolveLocalFirst(context, album, detail = false)
     }

@@ -39,7 +39,7 @@ internal class SmbReadAheadCache(
     fun currentCachedBytes(): Long = lru.values.sumOf { it.size.toLong() }
 
     /** Reads up to [length] bytes at [offset] into [out], serving from cache or fetching bounded blocks. */
-    @Synchronized
+    // Proxy callbacks run on one HandlerThread. Never carry the LRU monitor into a reconnect.
     fun read(offset: Long, length: Int, out: ByteArray): Int {
         if (released || offset < 0L || offset >= fileSize || length <= 0 || out.isEmpty()) return 0
         val wantTotal = min(min(length.toLong(), out.size.toLong()), fileSize - offset).toInt()
@@ -60,7 +60,7 @@ internal class SmbReadAheadCache(
     }
 
     private fun getOrFetchBlock(blockIdx: Long): ByteArray {
-        lru[blockIdx]?.let { return it }
+        synchronized(this) { lru[blockIdx] }?.let { return it }
         val blockOffset = blockIdx * blockSize
         val expected = min(blockSize.toLong(), (fileSize - blockOffset).coerceAtLeast(0L)).toInt()
         if (expected <= 0) return EMPTY
@@ -79,7 +79,7 @@ internal class SmbReadAheadCache(
         }
         // Only cache complete blocks so transient short reads never poison the LRU cache.
         if (!released && filled == expected) {
-            lru[blockIdx] = buf
+            synchronized(this) { if (!released) lru[blockIdx] = buf }
             return buf
         }
         return if (filled == 0) EMPTY else buf.copyOf(filled)

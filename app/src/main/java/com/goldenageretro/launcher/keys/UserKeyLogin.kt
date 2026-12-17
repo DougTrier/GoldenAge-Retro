@@ -18,7 +18,7 @@ import com.goldenageretro.security.CredentialFailure
 import com.goldenageretro.security.CredentialResult
 import com.goldenageretro.security.ProviderCredentialSnapshot
 import com.goldenageretro.security.ProviderCredentials
-import kotlinx.coroutines.Dispatchers
+import com.goldenageretro.persistence.CredentialIo
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.security.GeneralSecurityException
@@ -111,7 +111,7 @@ internal class UserKeyLogin(context: Context, private val provider: UUID, privat
         BusyRetry.run(BUSY_TRIES, BUSY_PAUSE_MS) { once(action) }
 
     private suspend fun <T> once(action: suspend () -> CredentialResult<T>): CredentialResult<T> =
-        withContext(Dispatchers.IO) {
+        withContext(CredentialIo) {
             try { action() }
             catch (_: IOException) { CredentialResult.Failure(CredentialFailure.OutcomeUnknown) }
             catch (_: android.system.ErrnoException) { CredentialResult.Failure(CredentialFailure.OutcomeUnknown) }

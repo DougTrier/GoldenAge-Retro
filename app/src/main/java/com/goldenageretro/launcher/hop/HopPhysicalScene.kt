@@ -79,6 +79,20 @@ internal data class HopBottomHinge(
  * - `HOP-AUD-001`: Browsing, lifting, inspecting, flipping, and canceling NEVER implicitly trigger audio playback.
  */
 internal object HopPhysicalGeometry {
+    // Center the jacket and the exposed portion of the record as one shape.
+    // The jacket extends 0.50 sides to the left. The record extends at most
+    // 0.64 + 0.475 sides to the right. The controls occupy a separate layout row.
+    const val DISC_TRAVEL = 0.64f
+    const val DISC_RADIUS = 0.475f
+
+    fun sleeveSide(width: Float, height: Float, lift: Float): Float =
+        minOf(width * 0.56f, height * 0.92f) * (0.72f + 0.28f * lift.coerceIn(0f, 1f))
+
+    fun sleeveCenter(width: Float, side: Float, extraction: Float): Float {
+        val exposed = (DISC_TRAVEL * extraction.coerceIn(0f, 1f) + DISC_RADIUS - 0.5f).coerceAtLeast(0f)
+        return (width - exposed * side) * 0.5f
+    }
+
     const val MAX_TIP_DEG = 32f
     const val COMMIT_TIP_DEG = 19f
     const val MAX_VISIBLE_SLEEVES = 7
@@ -478,6 +492,15 @@ internal class HopCratePhysicsController(
         extractTarget = 0f
         inspectTargetYawDeg = 0f
         return key
+    }
+
+    /** The explicit return button puts away both the disc and jacket without loading either. */
+    fun returnToCrate() {
+        if (mode == HopCrateMode.BROWSING) return
+        dragActive = false
+        extractTarget = 0f
+        inspectTargetYawDeg = 0f
+        mode = HopCrateMode.RETURNING
     }
 
     /** Deterministic Back / B unwinding (`HOP-INP-003`): returns true if consumed by the physical scene. */

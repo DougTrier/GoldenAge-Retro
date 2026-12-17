@@ -24,7 +24,7 @@ import java.io.DataOutputStream
 import java.security.MessageDigest
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
+import com.goldenageretro.persistence.CredentialIo
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
@@ -117,7 +117,7 @@ private fun requireOrdinaryCommit(result: ProviderResult) {
 private suspend fun <T> guarded(action: suspend () -> T): CredentialResult<T> =
     guardedResult { CredentialResult.Success(action()) }
 private suspend fun <T> guardedResult(action: suspend () -> CredentialResult<T>): CredentialResult<T> =
-    withContext(Dispatchers.IO) {
+    withContext(CredentialIo) {
         try { action() } catch (error: CancellationException) { throw error }
         catch (error: CredentialProblem) { CredentialResult.Failure(error.reason) }
         catch (_: IOException) { CredentialResult.Failure(CredentialFailure.OutcomeUnknown) }
@@ -349,7 +349,7 @@ class ProviderCredentials internal constructor(private val owner: VaultJournal, 
         // Protect the compound write/recovery gap between the two existing admissions. Secret-use
         // callbacks never hold this lock, so Forget can cancel and drain them through the vault.
         /** Existing-only opening after equality-key loss cannot bind a new ordinary authority. */
-        suspend fun open(context: Context): CredentialResult<ProviderCredentials> = withContext(Dispatchers.IO) {
+        suspend fun open(context: Context): CredentialResult<ProviderCredentials> = withContext(CredentialIo) {
             val app = context.applicationContext
             val opened = when (val normal = VaultJournal.open(app)) {
                 is VaultJournalResult.Failure -> if (normal.reason == VaultJournalFailure.EpochKeyUnavailable) {
@@ -383,7 +383,7 @@ class ProviderCredentials internal constructor(private val owner: VaultJournal, 
          * restores admission, keeping active logins. Logins held by a replaced vault need re-entry. The
          * shared ordinary library and settings are never cleared; Busy and temporary refusals change nothing.
          */
-        suspend fun recover(context: Context): CredentialResult<ProviderCredentials> = withContext(Dispatchers.IO) {
+        suspend fun recover(context: Context): CredentialResult<ProviderCredentials> = withContext(CredentialIo) {
             val app = context.applicationContext
             when (val opened = VaultRecoveryCoordinator.reopen(app)) {
                 is VaultJournalResult.Failure -> CredentialResult.Failure(CredentialFailure.valueOf(opened.reason.name))

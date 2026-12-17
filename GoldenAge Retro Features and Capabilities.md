@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.34.0.0 · build 42**. The [release notes](docs/releases/v1.34.0.0.md) identify the signed APK, checksum and build-specific device checks.
 
-**Current source: Version 1.34.0.0 · build 42.** See the [build 42 source notes](docs/releases/build42.md) for **The Hop** (physical Vinyl, CD & Cassette playback powered by the native `:core:vinyl` GAVE audio engine, 3D Showcase inspector, online/local artwork integration, Discover song handoff, authenticated SMB 3.1.1 Network Music Libraries, explicit offline downloads, and Local Hub PC configuration), and [build 41 notes](docs/releases/build41.md) for the Pocket Watch Front-Page Game Spotlight, Game Details Option A Time Machine banner, and Collapsible Library Side Panel. The [qualified Android emulator list](docs/QUALIFIED-EMULATORS.md) groups tested editions by platform; [emulator setup and compatibility](docs/EMULATORS.md) explains their prerequisites.
+**Current source: Version 1.34.0.1 · build 43.** See the [build 43 source notes](docs/releases/build43.md) for music search, bounded artwork and SMB connection handling in The Hop.
 
 ## Explore the features
 

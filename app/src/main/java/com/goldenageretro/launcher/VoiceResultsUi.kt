@@ -478,6 +478,7 @@ internal fun rememberTalkHold(
     beforePress: () -> Unit = {},
     // Live modal admission belongs to the calling page; default callers retain existing capture behavior.
     enabled: () -> Boolean = { true },
+    localOnly: Boolean = false,
     onHeard: (String) -> Unit,
 ): TalkHold {
     val context = LocalContext.current
@@ -561,10 +562,15 @@ internal fun rememberTalkHold(
     val heard by rememberUpdatedState(onHeard)
     val globalCommand by rememberUpdatedState(LocalGlobalVoiceCommand.current)
     LaunchedEffect(talk) {
-        if (talk is TalkState.Heard && currentEnabled() && globalCommand?.invoke(talk.text) != true) heard(talk.text)
+        if (talk is TalkState.Heard && currentEnabled() && controller.talk === talk) {
+            if (localOnly) {
+                controller.dismiss()
+                heard(talk.text)
+            } else if (globalCommand?.invoke(talk.text) != true) heard(talk.text)
+        }
     }
     val hold = remember(controller) { TalkHold(controller, down, allow) }
-    DisposableEffect(context) {
+    if (!localOnly) DisposableEffect(context) {
         val activity = context as? MainActivity
         val handler: (Boolean) -> Unit = { pressed -> if (pressed) hold.down() else controller.release() }
         activity?.unhandledY = handler

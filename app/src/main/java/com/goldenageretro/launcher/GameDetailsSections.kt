@@ -453,11 +453,12 @@ internal fun GameDetailsRightColumn(
             )
             val remaining = (height - bottom.height - head.height).coerceAtLeast(0)
             val hasDescription = !media?.description.isNullOrBlank()
-            val desiredDetails = if (hasDescription) {
-                minOf(76.dp.roundToPx(), remaining / 3)
-            } else {
-                minOf(36.dp.roundToPx(), remaining / 5)
-            }
+            val desiredDetails = GameDetailsTimeMachinePolicy.metadataReserve(
+                remaining, hasDescription,
+                game.unavailable || !media?.year.isNullOrBlank() || !media?.publisher.isNullOrBlank(),
+                76.dp.roundToPx(), 36.dp.roundToPx(),
+                if (controlsVisible) (172.dp * fontScale.coerceAtLeast(1f)).roundToPx() else 0,
+            )
             val cap = (remaining - desiredDetails).coerceAtLeast(0)
             val middleCap = if (hasDescription) {
                 minOf((viewport * 0.66f).roundToPx(), cap).coerceAtLeast(0)

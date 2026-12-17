@@ -356,6 +356,12 @@ internal interface LibraryDialogKeyCallback : Window.Callback
 
 @Composable
 internal fun LibraryDialogInput(press: DialogPress? = null, onInputLost: (() -> Unit)? = null) {
+    RoutedLibraryDialogInput(press, onInputLost, null)
+}
+
+@Composable
+internal fun RoutedLibraryDialogInput(press: DialogPress?, onInputLost: (() -> Unit)?, localY: ((KeyEvent) -> Unit)?) {
+    val yHandler by rememberUpdatedState(localY)
     val activity = LocalActivity.current as? MainActivity
     val view = LocalView.current
     val window = (view.parent as? DialogWindowProvider)?.window
@@ -373,7 +379,13 @@ internal fun LibraryDialogInput(press: DialogPress? = null, onInputLost: (() -> 
                     if (back && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) press?.began()
                     try {
                         return if (activity != null) activity.dispatchControllerInput(event) {
-                            val handled = if (window.callback === this) previous.dispatchKeyEvent(it) else true
+                            if (window.callback !== this) return@dispatchControllerInput true
+                        val handler = yHandler
+                        if (it.keyCode == KeyEvent.KEYCODE_BUTTON_Y && handler != null) {
+                            handler(it)
+                            return@dispatchControllerInput true
+                        }
+                        val handled = previous.dispatchKeyEvent(it)
                             if (!handled && press == null && it.keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
                                 activity.dispatchGlobalVoiceY(it)
                             } else handled

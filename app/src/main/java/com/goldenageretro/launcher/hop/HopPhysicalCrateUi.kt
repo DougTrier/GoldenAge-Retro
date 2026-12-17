@@ -14,17 +14,17 @@ import android.graphics.Matrix
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -41,6 +41,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -100,6 +101,8 @@ private val CrateMatrix = Matrix()
 @Composable
 internal fun HopPhysicalCrateView(
     albums: List<HopAlbum>,
+    memory: HopShelfMemory,
+    playingKey: String?,
     art: HopArt?,
     onOpenAlbumDetail: (String) -> Unit,
     onLoadAlbumToTurntable: (HopAlbum) -> Unit,
@@ -108,14 +111,25 @@ internal fun HopPhysicalCrateView(
     val context = LocalContext.current
     val view = LocalView.current
     val repo = remember(context) { HopArtworkRepository.shared(context) }
-    val artVer by repo.version.collectAsState()
     val measurer = rememberTextMeasurer(cacheSize = 48)
-    val controller = remember { HopCratePhysicsController(albums.map { it.key }) }
+    val source = memory.filter
+    val controller = remember(source, albums.isEmpty()) {
+        val anchor = if (playingKey != null && playingKey != memory.physicalPlaying) playingKey else memory.physicalKey
+        HopCratePhysicsController().apply { syncAlbums(albums.map { it.key }, anchor) }
+    }
+    androidx.compose.runtime.DisposableEffect(controller) {
+        onDispose {
+            if (memory.filter == source && controller.selectedAlbumKey.isNotEmpty()) {
+                memory.physicalKey = controller.selectedAlbumKey
+                memory.physicalPlaying = playingKey
+            }
+        }
+    }
     val resolvedMap = remember { mutableStateMapOf<String, HopResolvedArt>() }
     var frameTick by remember { mutableLongStateOf(0L) }
     var uiRevision by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(albums) {
+    LaunchedEffect(controller, albums) {
         controller.syncAlbums(albums.map { it.key })
         uiRevision++
     }
@@ -128,24 +142,24 @@ internal fun HopPhysicalCrateView(
     DisposableEffect(Unit) { onDispose { onInspectingChanged(false) } }
 
     // Bounded window prefetch + eviction: keep at most active album + visible neighbors in memory (`HOP-DATA-003`).
-    LaunchedEffect(albums, controller.selectedIndex, artVer) {
-        val start = (controller.selectedIndex - 1).coerceAtLeast(0)
-        val end = (controller.selectedIndex + HopPhysicalGeometry.MAX_VISIBLE_SLEEVES).coerceAtMost(albums.size)
-        val keepStart = (controller.selectedIndex - 4).coerceAtLeast(0)
-        val keepEnd = (controller.selectedIndex + HopPhysicalGeometry.MAX_VISIBLE_SLEEVES + 4).coerceAtMost(albums.size)
-        val keepKeys = HashSet<String>((keepEnd - keepStart).coerceAtLeast(0))
-        for (i in keepStart until keepEnd) keepKeys.add(albums[i].key)
-        resolvedMap.keys.toList().forEach { k -> if (k !in keepKeys) resolvedMap.remove(k) }
-        for (i in start until end) {
-            val album = albums[i]
-            resolvedMap[album.key] = repo.resolveLocalFirst(context, album, detail = i == controller.selectedIndex)
-            if (i <= controller.selectedIndex + 2) {
-                repo.requestOnlineEnrichment(context, album)
-            }
+    val selected = controller.selectedIndex
+    val start = (selected - 1).coerceAtLeast(0)
+    val end = (selected + HopPhysicalGeometry.MAX_VISIBLE_SLEEVES).coerceAtMost(albums.size)
+    LaunchedEffect(albums, selected) {
+        val keep = (start until end).mapTo(hashSetOf()) { albums[it].key }
+        resolvedMap.keys.toList().forEach { if (it !in keep) resolvedMap.remove(it) }
+    }
+    for (i in start until end) {
+        val album = albums[i]
+        val revision = repo.albumVersion(album.key)
+        LaunchedEffect(album.key, revision, i == selected) {
+            resolvedMap[album.key] = repo.resolveLocalFirst(context, album, detail = i == selected)
+        }
+        if (i <= selected + 2) LaunchedEffect(album.key) {
+            repo.requestOnlineEnrichment(context, album)
         }
     }
 
-    // Monotonic physics stepper: runs smoothly during active springs/transitions and rests idle when settled (`HOP-PERF-001`).
     LaunchedEffect(controller) {
         var lastNs = 0L
         while (true) {
@@ -220,15 +234,16 @@ private fun HopPhysicalCrateStageBox(
     onRevision: () -> Unit,
     onHaptic: (HapticCue) -> Unit,
 ) {
-    Box(
+    Column(
         modifier
             .clip(RoundedCornerShape(12.dp))
             .background(Brush.radialGradient(listOf(Color(0xFF2D2016), Color(0xFF120C08))))
-            .border(1.dp, BinBorder, RoundedCornerShape(12.dp)),
+            .border(1.dp, BinBorder, RoundedCornerShape(12.dp))
+            .padding(4.dp),
     ) {
         Canvas(
             Modifier
-                .fillMaxSize()
+                .weight(1f).fillMaxWidth().clipToBounds()
                 .pointerInput(albums, controller) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -321,31 +336,14 @@ private fun HopPhysicalCrateStageBox(
         @Suppress("UNUSED_EXPRESSION")
         uiRevision
         val orientNow = HopPhysicalGeometry.sleeveOrientation(controller.inspectYawDeg)
-        val hintText = when {
-            !inspecting -> "Drag jacket to flip crate · Tap to inspect"
-            orientNow.showingBack -> "Back Cover · Tap or drag to flip to Front"
-            controller.extractProgress > 0.25f -> "Disc extracted · Drop on Turntable when ready"
-            else -> "Tap or drag sleeve to flip Front ↔ Back"
-        }
-        Box(
-            Modifier
-                .align(Alignment.TopEnd)
-                .padding(10.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xB8140E0A))
-                .border(1.dp, BinBorder.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        ) {
-            BasicText(hintText, style = TextStyle(color = BinCream, fontSize = 10.5.sp))
-        }
-
         if (inspecting && activeAlbum != null) {
-            HopInspectFloatingSidebar(
-                modifier = Modifier.align(Alignment.CenterEnd).padding(end = 14.dp),
+            HopInspectControls(
                 activeAlbum = activeAlbum,
                 activeArt = activeArt,
                 controller = controller,
                 showingBack = orientNow.showingBack,
+                extracted = controller.extractTarget > 0.5f && !orientNow.showingBack,
+                finish = controller.materialProfile,
                 onLoadAlbumToTurntable = onLoadAlbumToTurntable,
                 onMutated = {
                     onRevision()
@@ -353,61 +351,54 @@ private fun HopPhysicalCrateStageBox(
                 },
                 onHaptic = onHaptic,
             )
+        } else {
+            BasicText(
+                "Drag jacket to flip crate · Tap to inspect",
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                style = TextStyle(color = BinCream, fontSize = 10.5.sp),
+            )
         }
     }
 }
 
 @Composable
-private fun HopInspectFloatingSidebar(
-    modifier: Modifier,
+private fun HopInspectControls(
     activeAlbum: HopAlbum,
     activeArt: HopResolvedArt?,
     controller: HopCratePhysicsController,
     showingBack: Boolean,
+    extracted: Boolean,
+    finish: HopMaterialProfile,
     onLoadAlbumToTurntable: (HopAlbum) -> Unit,
     onMutated: () -> Unit,
     onHaptic: (HapticCue) -> Unit,
 ) {
-    val extracted = controller.extractTarget > 0.5f && !showingBack
-    val nextMat = when (controller.materialProfile) {
+    val nextMat = when (finish) {
         HopMaterialProfile.SEMI_GLOSS_JACKET -> HopMaterialProfile.GLOSS_LAMINATE
         HopMaterialProfile.GLOSS_LAMINATE -> HopMaterialProfile.CLEAR_PROTECTOR
         HopMaterialProfile.CLEAR_PROTECTOR -> HopMaterialProfile.UNCOATED_CARDBOARD
         else -> HopMaterialProfile.SEMI_GLOSS_JACKET
     }
-    val matLabel = when (controller.materialProfile) {
+    val matLabel = when (finish) {
         HopMaterialProfile.SEMI_GLOSS_JACKET -> "Finish: Semi-Gloss"
         HopMaterialProfile.GLOSS_LAMINATE -> "Finish: Gloss"
         HopMaterialProfile.CLEAR_PROTECTOR -> "Finish: Poly Sleeve"
         else -> "Finish: Matte"
     }
-    Column(
-        modifier
-            .width(210.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xDD1A130D))
-            .border(1.dp, BinBorder, RoundedCornerShape(12.dp))
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown().consume()
-                }
-            }
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    val badge = HopCrate.formatBadgeText(activeArt?.provenance, activeAlbum)
+    val summary = listOf(activeAlbum.title, activeAlbum.artist, badge, "${activeAlbum.tracks.size} tracks")
+        .filter(String::isNotBlank).joinToString(" · ")
+    BasicText(
+        summary,
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp),
+        maxLines = 1,
+        style = TextStyle(color = BinGold, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+    )
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        BasicText(
-            activeAlbum.title,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(color = BinGold, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
-        )
-        val badge = HopCrate.formatBadgeText(activeArt?.provenance, activeAlbum)
-        BasicText(
-            listOf(activeAlbum.artist, badge, "${activeAlbum.tracks.size} tracks").filter(String::isNotBlank).joinToString(" · "),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(color = BinCream.copy(alpha = 0.85f), fontSize = 10.5.sp),
-        )
         CratePill(if (showingBack) "Flip to Front" else "Flip to Back", active = showingBack) {
             controller.toggleFlipBack()
             onHaptic(HapticCue.BUTTON_CLICK)
@@ -430,7 +421,7 @@ private fun HopInspectFloatingSidebar(
             onMutated()
         }
         CratePill("Return to Crate", active = false) {
-            controller.handleBack()
+            controller.returnToCrate()
             onHaptic(HapticCue.BUTTON_CLICK)
             onMutated()
         }
@@ -629,12 +620,10 @@ private fun DrawScope.drawInspectedRigidSleeve(
     val h = size.height
     val lift = controller.liftProgress
     // Pulled-out album sleeve fills ~92% of the full stage height so front & back covers are large and crystal-clear.
-    val sidePx = minOf(w * 0.56f, h * 0.92f) * (0.72f + 0.28f * lift)
+    val sidePx = HopPhysicalGeometry.sleeveSide(w, h, lift)
     val extract = controller.extractProgress
     val orient = HopPhysicalGeometry.sleeveOrientation(controller.inspectYawDeg)
-    // Center clearly to the left of the floating right-hand inspector sidebar; glide gently left as disc slides out.
-    val baseCx = w * 0.41f
-    val cx = baseCx - extract * sidePx * 0.18f
+    val cx = HopPhysicalGeometry.sleeveCenter(w, sidePx, extract)
     val cy = h * (0.54f - 0.04f * lift)
     val cover = resolved?.frontDetail ?: resolved?.frontThumb ?: art?.sprite("sleeve-goldenage-1.webp")
     val backCover = resolved?.backDetail
@@ -653,8 +642,8 @@ private fun DrawScope.drawInspectedRigidSleeve(
     // 1. Sliding circular vinyl disc extracted out of the sleeve's right mouth (drawn BEHIND the sleeve front face
     //    so the portion still inside is cleanly occluded by the rigid cardboard jacket — `HOP-PHY-005`!).
     if (extract > 0.01f && !orient.showingBack) {
-        val discRadius = sidePx * 0.475f
-        val discCx = cx + extract * sidePx * 0.64f
+        val discRadius = sidePx * HopPhysicalGeometry.DISC_RADIUS
+        val discCx = cx + extract * sidePx * HopPhysicalGeometry.DISC_TRAVEL
         val discSprite = HopSprites.lpSpriteForTrackCount(album.sideA.size)
         val discBmp = art?.sprite(discSprite) ?: art?.sprite("vinyl-gloss-blank.webp") ?: art?.sprite("record-lp.webp")
         // Clip strictly to the right of the sleeve's inner left spine so the disc NEVER pokes out the spine!

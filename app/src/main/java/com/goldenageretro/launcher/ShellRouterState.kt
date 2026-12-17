@@ -367,7 +367,8 @@ internal class ShellRouterState(
                 listOf(
                     it.pageName, it.section, it.manualResources,
                     it.settingsTile, it.settingsGroup, it.returnToDeviceSetup,
-                    it.offeredSetupScreens, it.discoverOpen,
+                    it.offeredSetupScreens, it.discoverOpen, it.hopOpen,
+                    it.randomOpen, it.androidOpen, it.nativePortsOpen, it.collectionsOpen, it.shortcutsOpen,
                 )
             },
             restore = { saved ->
@@ -381,6 +382,13 @@ internal class ShellRouterState(
                     initialOfferedSetupScreens = saved.getOrNull(6) as? Boolean ?: false,
                 ).apply {
                     discoverOpen = saved.getOrNull(7) as? Boolean ?: false
+                    // Restore the destination only. A prior play request is a one-shot action.
+                    hopOpen = saved.getOrNull(8) as? Boolean ?: false
+                    randomOpen = saved.getOrNull(9) as? Boolean ?: false
+                    androidOpen = saved.getOrNull(10) as? Boolean ?: false
+                    nativePortsOpen = saved.getOrNull(11) as? Boolean ?: false
+                    collectionsOpen = saved.getOrNull(12) as? Boolean ?: false
+                    shortcutsOpen = saved.getOrNull(13) as? Boolean ?: false
                 }
             },
         )

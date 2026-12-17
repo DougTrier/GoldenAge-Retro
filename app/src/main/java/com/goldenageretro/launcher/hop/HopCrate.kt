@@ -225,7 +225,15 @@ internal class HopRecordInfo(
     val labelArt: ImageBitmap? = null,
     val artSourceLabel: String = "GoldenAge Records",
     val isVerifiedVinylLabel: Boolean = false,
-)
+    val cdCover: ImageBitmap? = null,
+    val tapeCover: ImageBitmap? = null,
+) {
+    fun coverFor(deck: HopDeckMode): ImageBitmap? = when (deck) {
+        HopDeckMode.VINYL -> art ?: labelArt
+        HopDeckMode.CD -> cdCover ?: art
+        HopDeckMode.TAPE -> tapeCover ?: art
+    }
+}
 
 /**
  * The Record Crate: recursively discovers supported audio files under one SAF music folder, persists a fast
@@ -793,6 +801,7 @@ internal object HopCrate {
             if (existing != null && existing > 1.0) {
                 existing
             } else {
+                if (!tr.canReadLocalTags()) return@map 0.0
                 val snap = HopMediaMetadata.readEmbeddedTags(app, tr.uri, decodeArtMaxPx = 0)
                 val sec = if (snap.durationMs > 1000L) snap.durationMs / 1000.0 else 0.0
                 if (sec > 1.0) synchronized(durationCache) { durationCache.put(key, sec) }
@@ -1207,11 +1216,11 @@ internal object HopCrate {
     suspend fun describe(context: Context, track: HopTrack, album: HopAlbum? = null, isSideB: Boolean = false): HopRecordInfo =
         withContext(Dispatchers.IO) {
             val fallback = track.title.ifBlank { track.fileName.substringBeforeLast('.') }
-            val tags = HopMediaMetadata.readEmbeddedTags(context, track.uri, decodeArtMaxPx = HopMediaMetadata.DETAIL_500)
+            val tags = if (track.canReadLocalTags()) HopMediaMetadata.readEmbeddedTags(context, track.uri, decodeArtMaxPx = HopMediaMetadata.DETAIL_500) else LocalTagSnapshot()
             val targetAlbum = album ?: groupAlbums(listOf(track)).firstOrNull()
             val resolved = targetAlbum?.let { HopArtworkRepository.shared(context).resolveLocalFirst(context, it, detail = true) }
             val frontArt = resolved?.frontDetail ?: tags.embeddedArt
-                ?: track.folderArtUri?.let { HopMediaMetadata.decodeSafeUri(context, it, HopMediaMetadata.DETAIL_500) }
+                ?: track.folderArtUri?.takeIf { track.canReadLocalTags() }?.let { HopMediaMetadata.decodeSafeUri(context, it, HopMediaMetadata.DETAIL_500) }
             val vinylLabel = if (resolved?.isVerifiedVinylLabel == true) {
                 if (isSideB) resolved.labelSideB ?: resolved.labelSideA else resolved.labelSideA
             } else null
@@ -1221,6 +1230,9 @@ internal object HopCrate {
                 title = tags.title.ifEmpty { fallback },
                 artist = tags.artist.ifEmpty { tags.albumArtist.ifEmpty { track.artist } },
                 art = frontArt,
+                cdCover = resolved?.cdFrontDetail ?: frontArt ?: resolved?.cdDiscArt,
+                tapeCover = resolved?.cassetteCaseFront ?: frontArt ?:
+                    (if (isSideB) resolved?.cassetteArtB else resolved?.cassetteArtA),
                 album = tags.album.ifEmpty { track.album },
                 backArt = resolved?.backDetail,
                 labelArt = centerLabel,

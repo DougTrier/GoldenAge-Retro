@@ -60,6 +60,19 @@ internal object GameDetailsTimeMachinePolicy {
     const val PAIR_MIN_WIDTH_DP = 200f
     const val WIDE_BANNER_MIN_WIDTH_DP = 290f
 
+    /** Reserve space only for metadata the pane can actually display. LIVE-07. */
+    fun metadataReserve(
+        remaining: Int, hasDescription: Boolean, hasSummary: Boolean, full: Int, short: Int, controlSpace: Int,
+    ): Int {
+        val desired = when {
+            hasDescription -> minOf(full, remaining / 3)
+            hasSummary -> minOf(short, remaining / 5)
+            else -> 0
+        }
+        // A short viewport still needs a readable scroll target for the description.
+        return minOf(desired, maxOf(short, remaining - controlSpace))
+    }
+
     /** Pair Settings and Play with... onto one horizontal row when both exist and the pane has comfortable room. */
     fun shouldPairPrimaryControls(maxWidthDp: Float, fontScale: Float, hasPlayWith: Boolean): Boolean {
         if (!hasPlayWith || !maxWidthDp.isFinite()) return false

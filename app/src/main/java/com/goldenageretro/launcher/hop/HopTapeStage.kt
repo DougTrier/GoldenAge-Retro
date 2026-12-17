@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -48,7 +47,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -167,6 +165,7 @@ private fun triggerTapeFlipAndSfx(
 internal fun HopTapePlayerStage(
     art: HopArt,
     table: HopTurntable,
+    activeAlbum: HopAlbum?,
     getVinylState: () -> VinylState,
     machine: HopTapeMachine,
     onFlipSide: () -> Unit,
@@ -189,10 +188,10 @@ internal fun HopTapePlayerStage(
 
     val nonCanonicalVinyl = table.reverse || abs(table.pitchPercent) > 0.05f || abs(table.nominalRate - 1.0) > 0.01
 
-    LaunchedEffect(table.record?.track?.uri, table.record?.isSideB) {
+    LaunchedEffect(table.record?.track?.uri, table.record?.isSideB, activeAlbum?.key) {
         val rec = table.record
         if (rec != null) {
-            machine.bindSeatedAlbum(rec.info?.album ?: rec.track.album.ifBlank { rec.track.title }, sideB = rec.isSideB)
+            machine.bindSeatedAlbum(activeAlbum?.key ?: rec.track.album.ifBlank { rec.track.title }, sideB = rec.isSideB)
             uiRev++
         }
     }
@@ -304,7 +303,7 @@ internal fun HopTapePlayerStage(
             val rec = table.record
             val st = currentGetVinylState()
             val livePlayingNow = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
-            val labelTitle = rec?.info?.album?.ifBlank { rec.track.album } ?: rec?.track?.title ?: "GoldenAge Mixtape"
+            val labelTitle = if (rec == null) "GoldenAge Mixtape" else activeAlbum?.title ?: rec.track.album.ifBlank { rec.track.title }
             drawTapePlayerHardware(
                 art = art,
                 body = body,
@@ -336,18 +335,12 @@ internal fun HopTapePlayerStage(
         val showVolHud = wheelDragging || android.os.SystemClock.uptimeMillis() < volumeHudUntilMs
         HopTapeStatusOverlay(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp, start = 12.dp, end = 12.dp),
-            machine = machine,
-            doorOpen = machine.doorState == HopTapeDoorState.OPEN,
+            side = machine.activeSide,
+            stateTag = machine.statusLabel(),
+            shellLabel = machine.shellStyle.label,
             nonCanonicalVinyl = nonCanonicalVinyl,
             volumePercent = if (showVolHud) (volumeNorm * 100f).roundToInt() else null,
-            onFlipSide = {
-                val livePlayingNow = table.motor && currentGetVinylState().rate > 0.05 && table.armMode == ArmMode.DOWN
-                val mustStop = machine.startCassetteFlipAnimation(livePlayingNow)
-                if (mustStop) table.stop()
-                for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
-                uiRev++
-                frameTick++
-            },
+            onFlipSide = { triggerTapeFlipAndSfx(machine, table, currentGetVinylState(), view, context); uiRev++; frameTick++ },
             onCycleShell = {
                 machine.cycleShellStyle()
                 uiRev++
@@ -428,13 +421,14 @@ private suspend fun runTapeStepperLoop(
                 ?: List((rec?.sideTrackCount ?: 1).coerceAtLeast(1)) { durSec }
             val sideProg = HopTapePhysics.trackTimeToSideProgress(sideDurs, rec?.sideTrackIndex ?: 0, posSec)
             val sideTotal = sideDurs.sum().coerceAtLeast(60.0)
+            val previousTransport = machine.transport
             moving = machine.step(dt, playing, sideProg, sideTotal)
             if (machine.consumeFlipCompleted()) onFlipSide()
             if (machine.consumeAutoPlayReady() && machine.pressTransport(HopTapeButton.PLAY)) {
                 table.startCleanDigitalPlayback()
             }
             for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
-            if (moving || playing) onFrameTick(now)
+            if (moving || playing || previousTransport != machine.transport) onFrameTick(now)
         }
         if (!moving) {
             lastNs = 0L
@@ -515,11 +509,25 @@ private fun stepMusicVolumeBy(audioMgr: AudioManager?, deltaSteps: Int): Float {
     return target.toFloat() / max
 }
 
+// The machine mutates in place. Pass values to Compose so it cannot skip a changed caption.
+internal fun HopTapeMachine.statusLabel(): String = when {
+    isLoadingCassette -> "LOADING"
+    isFlipping -> "FLIPPING"
+    doorState == HopTapeDoorState.OPEN -> "DOOR OPEN"
+    transport == HopTapeTransport.PLAYING -> "PLAY"
+    transport == HopTapeTransport.PAUSED -> "PAUSE"
+    transport == HopTapeTransport.FAST_FORWARD -> "FF »"
+    transport == HopTapeTransport.REWIND -> "« REW"
+    transport == HopTapeTransport.END_OF_SIDE -> "END"
+    else -> "STOP"
+}
+
 @Composable
 private fun HopTapeStatusOverlay(
     modifier: Modifier,
-    machine: HopTapeMachine,
-    doorOpen: Boolean,
+    side: HopTapeSide,
+    stateTag: String,
+    shellLabel: String,
     nonCanonicalVinyl: Boolean,
     volumePercent: Int? = null,
     onFlipSide: () -> Unit,
@@ -527,18 +535,7 @@ private fun HopTapeStatusOverlay(
     onReturnToNormalSpeed: () -> Unit,
 ) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        val sideTag = if (machine.activeSide == HopTapeSide.SIDE_A) "SIDE A" else "SIDE B"
-        val stateTag = when {
-            machine.isLoadingCassette -> "LOADING"
-            machine.isFlipping -> "FLIPPING"
-            doorOpen -> "DOOR OPEN"
-            machine.transport == HopTapeTransport.PLAYING -> "PLAY"
-            machine.transport == HopTapeTransport.PAUSED -> "PAUSE"
-            machine.transport == HopTapeTransport.FAST_FORWARD -> "FF »"
-            machine.transport == HopTapeTransport.REWIND -> "« REW"
-            machine.transport == HopTapeTransport.END_OF_SIDE -> "END"
-            else -> "STOP"
-        }
+        val sideTag = if (side == HopTapeSide.SIDE_A) "SIDE A" else "SIDE B"
         Box(
             Modifier
                 .clip(RoundedCornerShape(8.dp))
@@ -559,8 +556,8 @@ private fun HopTapeStatusOverlay(
                 BasicText("VOL $volumePercent%", style = TextStyle(color = TapeGold, fontSize = 10.5.sp, fontWeight = FontWeight.Bold))
             }
         }
-        CratePill("↻ Flip $sideTag", active = machine.activeSide == HopTapeSide.SIDE_B, onClick = onFlipSide)
-        CratePill(machine.shellStyle.label, active = false, onClick = onCycleShell)
+        CratePill("↻ Flip $sideTag", active = side == HopTapeSide.SIDE_B, onClick = onFlipSide)
+        CratePill(shellLabel, active = false, onClick = onCycleShell)
         if (nonCanonicalVinyl) {
             CratePill("Return to 1.0×", active = true, onClick = onReturnToNormalSpeed)
         }
@@ -1198,6 +1195,7 @@ internal fun DrawScope.drawIlluminatedTransportGlyph(
  */
 @Composable
 internal fun HopTapeCaseShelfView(
+    listState: androidx.compose.foundation.lazy.LazyListState,
     albums: List<HopAlbum>,
     art: HopArt,
     machine: HopTapeMachine,
@@ -1213,24 +1211,12 @@ internal fun HopTapeCaseShelfView(
     val context = LocalContext.current
     val view = LocalView.current
     val repo = remember(context) { HopArtworkRepository.shared(context) }
-    val artVer by repo.version.collectAsState()
     var inspectedKey by remember { mutableStateOf<String?>(null) }
     var showJCard by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = machine.shelfScrollIndex,
-        initialFirstVisibleItemScrollOffset = machine.shelfScrollOffset,
-    )
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset }
-            .collect { (idx, off) ->
-                machine.shelfScrollIndex = idx
-                machine.shelfScrollOffset = off
-            }
-    }
-
     val inspected = remember(albums, inspectedKey) { albums.firstOrNull { it.key == inspectedKey } }
     LaunchedEffect(inspected != null) { onInspectingChanged(inspected != null) }
     if (inspected != null) {
+        val artVer = repo.albumVersion(inspected.key)
         val resolved by produceState(initialValue = HopResolvedArt(), key1 = inspected.key, key2 = artVer) {
             value = repo.resolveLocalFirst(context, inspected, detail = true)
         }
@@ -1283,7 +1269,6 @@ internal fun HopTapeCaseShelfView(
                     art = art,
                     active = st != HopMediaCardStatus.CASED,
                     status = st,
-                    artVer = artVer,
                     fullWidth = true,
                     onQuickLoad = {
                         HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
@@ -1316,7 +1301,6 @@ internal fun HopTapeCaseShelfView(
                     art = art,
                     active = st != HopMediaCardStatus.CASED,
                     status = st,
-                    artVer = artVer,
                     fullWidth = false,
                     onQuickLoad = {
                         HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
@@ -1344,7 +1328,6 @@ private fun HopTapeCaseShelfCard(
     art: HopArt,
     active: Boolean,
     status: HopMediaCardStatus,
-    artVer: Long,
     fullWidth: Boolean = false,
     onQuickLoad: () -> Unit,
     onQuickUnload: () -> Unit,
@@ -1353,6 +1336,7 @@ private fun HopTapeCaseShelfCard(
 ) {
     val context = LocalContext.current
     val repo = remember(context) { HopArtworkRepository.shared(context) }
+    val artVer = repo.albumVersion(album.key)
     val resolved by produceState(initialValue = HopResolvedArt(), key1 = album.key, key2 = artVer) {
         value = repo.resolveLocalFirst(context, album, detail = false)
     }

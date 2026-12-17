@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -910,7 +911,36 @@ internal object HopOwnershipTransitionCoordinator {
         nextRootId: (List<String>) -> String,
         onCommittedRoots: (List<HopNetworkFolderRoot>) -> Unit,
         expectedEndpointFingerprint: String? = null,
-    ): HopNetworkOpResult<Pair<HopNetworkFolderRoot, Boolean>> = writeMutex.withLock {
+    ): HopNetworkOpResult<Pair<HopNetworkFolderRoot, Boolean>> {
+        val batch = addFolderRootsLocked(
+            profileId, listOf(HopFolderChoice(effectiveShare, cleanSub)), displayName, recursive,
+            writeMutex, readProfilesStrict, readRootsStrict, writeRoots, nextRootId, onCommittedRoots,
+            expectedEndpointFingerprint, requireEnabled = false,
+        )
+        return when (batch) {
+            is HopNetworkOpResult.Failed -> batch
+            is HopNetworkOpResult.Ok -> {
+                val created = batch.value.added.singleOrNull()
+                HopNetworkOpResult.Ok((created ?: batch.value.existing.single()) to (created == null))
+            }
+        }
+    }
+
+    /** Recheck the whole selection under one ownership lock, then publish one atomic root snapshot. */
+    suspend fun addFolderRootsLocked(
+        profileId: String,
+        folders: List<HopFolderChoice>,
+        displayName: String,
+        recursive: Boolean,
+        writeMutex: Mutex,
+        readProfilesStrict: () -> HopStoreRead<HopNetworkProfile>,
+        readRootsStrict: () -> HopStoreRead<HopNetworkFolderRoot>,
+        writeRoots: (List<HopNetworkFolderRoot>) -> Unit,
+        nextRootId: (List<String>) -> String,
+        onCommittedRoots: (List<HopNetworkFolderRoot>) -> Unit,
+        expectedEndpointFingerprint: String? = null,
+        requireEnabled: Boolean = true,
+    ): HopNetworkOpResult<HopFolderBatch> = writeMutex.withLock {
         val liveProfiles = when (val p = readProfilesStrict()) {
             HopStoreRead.Unreadable -> return@withLock HopNetworkOpResult.Failed("store", "Could not read saved network profiles.")
             HopStoreRead.Missing -> emptyList()
@@ -925,7 +955,14 @@ internal object HopOwnershipTransitionCoordinator {
                 "Server settings changed since you browsed — browse again before adding this folder.",
             )
         }
-        if (profile.boundShare.isNotEmpty() && !effectiveShare.equals(profile.boundShare, ignoreCase = true)) {
+        if (requireEnabled && (!profile.enabled || expectedFp.isEmpty())) {
+            return@withLock HopNetworkOpResult.Failed("disconnected", "Reconnect and browse the server again.")
+        }
+        val chosen = folders.distinctBy { it.key }
+        if (chosen.isEmpty() || folders.any { !it.valid() }) {
+            return@withLock HopNetworkOpResult.Failed("entry", "Select valid folders on this server.")
+        }
+        if (profile.boundShare.isNotEmpty() && chosen.any { !it.share.equals(profile.boundShare, ignoreCase = true) }) {
             return@withLock HopNetworkOpResult.Failed("entry", "This server profile is scoped to share '${profile.boundShare}'.")
         }
         val current = when (val r = readRootsStrict()) {
@@ -933,36 +970,32 @@ internal object HopOwnershipTransitionCoordinator {
             HopStoreRead.Missing -> mutableListOf()
             is HopStoreRead.Ready -> r.items.toMutableList()
         }
-        val dup = current.firstOrNull {
-            it.profileId == profileId &&
-                it.share.equals(effectiveShare, ignoreCase = true) &&
-                it.subfolder.equals(cleanSub, ignoreCase = true)
+        val byPath = current.filter { it.profileId == profileId }.associateBy { it.canonicalRootPath }
+        val existing = chosen.mapNotNull { byPath[it.key] }
+        val fresh = chosen.filterNot { it.key in byPath }
+        if (current.size + fresh.size > HopNetworkRootStore.MAX_ROOTS) {
+            return@withLock HopNetworkOpResult.Failed("full", "Room for ${HopNetworkRootStore.MAX_ROOTS - current.size} more folders. Nothing added.")
         }
-        if (dup != null) return@withLock HopNetworkOpResult.Ok(dup to true)
-        if (current.size >= HopNetworkRootStore.MAX_ROOTS) {
-            return@withLock HopNetworkOpResult.Failed("full", "Maximum ${HopNetworkRootStore.MAX_ROOTS} folder roots reached.")
+        val added = fresh.map { item ->
+            val tail = item.subfolder.substringAfterLast('/').ifEmpty { item.share }
+            HopNetworkFolderRoot(
+                id = nextRootId(current.map { it.id }),
+                profileId = profileId,
+                displayName = displayName.trim().ifEmpty { "${profile.displayName} · $tail" }.take(120),
+                share = item.share,
+                subfolder = item.subfolder,
+                recursive = recursive,
+            ).also { current.add(it) }
         }
-        val friendly = displayName.trim().ifEmpty {
-            val tail = cleanSub.substringAfterLast('/').ifEmpty { effectiveShare }
-            "${profile.displayName} · $tail"
-        }.take(120)
-        val created = HopNetworkFolderRoot(
-            id = nextRootId(current.map { it.id }),
-            profileId = profileId,
-            displayName = friendly,
-            share = effectiveShare,
-            subfolder = cleanSub,
-            enabled = true,
-            recursive = recursive,
-        )
-        current.add(created)
-        try {
-            writeRoots(current)
-        } catch (_: Exception) {
-            return@withLock HopNetworkOpResult.Failed("store", "Could not save folder root.")
+        if (added.isNotEmpty()) {
+            try {
+                writeRoots(current)
+            } catch (_: Exception) {
+                return@withLock HopNetworkOpResult.Failed("store", "Could not save the selected folders. Try again.")
+            }
+            onCommittedRoots(current)
         }
-        onCommittedRoots(current)
-        HopNetworkOpResult.Ok(created to false)
+        HopNetworkOpResult.Ok(HopFolderBatch(added, existing))
     }
 
     /** Outcome of startup/manual orphan-root reconciliation after a split-store interruption (INV-FA-10). */
@@ -1087,8 +1120,9 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
     private val writeMutex = Mutex()
     private val inFlightLock = Any()
     private val inFlightShareCounts = HashMap<String, Int>()
-    private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val bgScope = CoroutineScope(SupervisorJob() + HopBackground.scan)
     private val scanJobs = HashMap<String, Job>()
+    private var scanEpoch = 0L
     private val random = SecureRandom()
 
     private val _profiles = MutableStateFlow(profileStore.readAll())
@@ -1594,6 +1628,39 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
     }
 
     /** Enables, disables, renames, or toggles recursion on ONE folder root without touching other roots or credentials. */
+    suspend fun addSelectedFolders(
+        profile: HopNetworkProfile,
+        selection: HopFolderSelection,
+    ): HopNetworkOpResult<String> {
+        val epoch = synchronized(scanJobs) { scanEpoch }
+        return withContext(HopBackground.scan) {
+            val saved = HopOwnershipTransitionCoordinator.addFolderRootsLocked(
+                profile.id, selection.folders, displayName = "", recursive = true,
+                writeMutex = writeMutex,
+                readProfilesStrict = { profileStore.readStrict() },
+                readRootsStrict = { rootStore.readStrict() },
+                writeRoots = { rootStore.writeAll(it) },
+                nextRootId = { nextId("root", it) },
+                onCommittedRoots = { _roots.value = it },
+                expectedEndpointFingerprint = profile.endpointFingerprint,
+            )
+            when (saved) {
+                is HopNetworkOpResult.Failed -> saved
+                is HopNetworkOpResult.Ok -> {
+                    val batch = saved.value
+                    if (batch.added.isNotEmpty()) bumpIndexVersion()
+                    // An exit while committing may leave saved folders, never a new background scan.
+                    val queued = batch.added.count { root ->
+                        synchronized(scanJobs) {
+                            epoch == scanEpoch && isActive && startRescanRoot(root.id) == HopScanAdmission.STARTED
+                        }
+                    }
+                    HopNetworkOpResult.Ok(batch.message(queued))
+                }
+            }
+        }
+    }
+
     suspend fun updateFolderRoot(
         rootId: String,
         displayName: String? = null,
@@ -1754,7 +1821,7 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         rootId: String,
         ownerJob: Job? = null,
         fresh: Boolean = false,
-    ): HopNetworkOpResult<Int> = withContext(Dispatchers.IO) {
+    ): HopNetworkOpResult<Int> = withContext(HopBackground.scan) {
         val root = findRoot(rootId)
             ?: return@withContext HopNetworkOpResult.Failed("not_found", "Folder root not found.")
         val profile = findProfile(root.profileId)
@@ -1772,10 +1839,11 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
         }
         publishProgress(HopNetworkScanProgress(root.id, profile.id, running = true, message = "Connecting to ${root.displayName}..."))
         try {
+            val preview = HopPreviewPacing()
             val result = scanner.scanFolderRoot(
                 profile = profile,
                 root = root,
-                onBatchCommitted = { if (isCurrentOwner()) bumpIndexVersion() },
+                onBatchCommitted = { if (isCurrentOwner() && preview.due(android.os.SystemClock.elapsedRealtime())) bumpIndexVersion() },
                 onProgress = { folders, tracks ->
                     publishProgress(
                         HopNetworkScanProgress(
@@ -1906,6 +1974,7 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
     /** Cancels background scans cleanly when leaving The Hop (`Section 10`). */
     fun cancelAllScans() {
         synchronized(scanJobs) {
+            scanEpoch++
             scanJobs.values.forEach { it.cancel() }
         }
         _scanProgress.update { m ->
@@ -1922,6 +1991,9 @@ internal class HopNetworkLibraryManager private constructor(context: Context) {
      * Loads a bounded album-preserving page of cached network tracks from indexed WAL SQLite (`INV-GB-12`).
      * Excludes orphaned roots whose parent profile no longer exists (INV-FA-10).
      */
+    fun musicMatches(match: String, after: Long, signal: android.os.CancellationSignal): List<Pair<Long, HopTrack>> =
+        scanner.db.musicMatches(activeOwnedRootIds(), availabilityBooleanMap(), match, after, signal)
+
     fun loadCachedNetworkTracksPage(
         filterRootIds: Set<String>? = null,
         limit: Int = HopNetworkIndexDb.DEFAULT_UI_TRACK_WINDOW,

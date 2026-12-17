@@ -311,6 +311,7 @@ SPDX-License-Identifier: Apache-2.0
         <receiver android:name=".update.UpdateResultReceiver" android:exported="false" />
         <!-- Ephemeral same-process rendering lease only; no game/launch commands or exported entry. -->
         <activity android:name=".CompanionActivity" android:exported="false" android:taskAffinity=""
+            android:configChanges="orientation|screenSize"
             android:excludeFromRecents="true" android:resizeableActivity="true" />
         <!-- Share Goldenage (IMP-32.17, baseline 1062): this app's own installed file, read-only, to the app the person
              picks in Android's share menu; not exported, reached only through a one-time read grant. -->
@@ -327,7 +328,10 @@ SPDX-License-Identifier: Apache-2.0
         <provider android:name="com.goldenageretro.persistence.OwnedGameDocumentsProvider"
             android:authorities="com.goldenageretro.launcher.ownedfolders"
             android:exported="false" android:grantUriPermissions="true" />
-        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize">
+        <!-- Compose remeasures these windows on rotation. Preserve live navigation, media
+             and dialog ownership without opting out of density, locale or theme changes. -->
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize" android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

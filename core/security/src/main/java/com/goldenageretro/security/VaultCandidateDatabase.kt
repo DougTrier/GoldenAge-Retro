@@ -19,7 +19,7 @@ import androidx.sqlite.execSQL
 import com.goldenageretro.persistence.OwnedSqliteDriver
 import com.goldenageretro.security.VaultResultAccess.cryptoValue
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
+import com.goldenageretro.persistence.CredentialIo
 
 /** Transient, existing-only Room ownership under the preparer's pinned opening admission. */
 internal object VaultCandidateDatabase {
@@ -137,7 +137,7 @@ internal object VaultCandidateDatabase {
         var db: VaultDatabase? = null
         try {
             val opened = Room.databaseBuilder<VaultDatabase>(context, path).setDriver(driver)
-                .setJournalMode(mode).setQueryCoroutineContext(Dispatchers.IO).addCallback(callback).build()
+                .setJournalMode(mode).setQueryCoroutineContext(CredentialIo).addCallback(callback).build()
             db = opened
             return action(opened)
         } finally { try { db?.close() } finally { driver.close() } }

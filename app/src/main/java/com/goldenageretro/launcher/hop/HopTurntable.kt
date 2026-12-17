@@ -113,6 +113,7 @@ internal class HopTurntable(
     var settings by mutableStateOf(HopSettingsStore.load(context))
         private set
     /** Single shared GoldenAge Digital portable CD player state owner across dual/single screens (`HOP-CD-AUD-001`). */
+    val shelfMemory = HopShelfMemory()
     val cdMachine = HopCdMachine()
     /** Single shared GoldenAge Tape portable cassette player state owner across dual/single screens (`HOP-TAPE-AUD-001`). */
     val tapeMachine = HopTapeMachine()
