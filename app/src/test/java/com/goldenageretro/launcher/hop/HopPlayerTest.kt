@@ -208,6 +208,46 @@ class HopPlayerTest {
         assertEquals("1999", focus.destination.label)
     }
 
+    @Test fun livePlayerReachesBothEdgesAfterRotationWithoutReopening() {
+        val viewport = PlayerViewport()
+        val button = 110
+        fun check(width: Int, height: Int, reserved: Int = 0) {
+            viewport.resize(width, height)
+            val safe = viewport.bounds(14, 22, 32, 14 + reserved)
+            for (w in listOf(button, minOf(safe.width, button * 12))) {
+                val h = if (w == button) button else 2 * button
+                val start = safe.place(0f, 0f, w, h)
+                val end = safe.place(1f, 1f, w, h)
+                assertEquals(14, start.x)
+                assertEquals(22, start.y)
+                assertEquals(width - 32, end.x + w)
+                assertEquals(height - 14 - reserved, end.y + h)
+                assertEquals(start.x + (end.x - start.x + 1) / 2, safe.place(0.5f, 0.5f, w, h).x)
+            }
+        }
+        check(1920, 1080)
+        repeat(8) {
+            check(1080, 1920)
+            viewport.resize(0, 0)
+            assertEquals(0, viewport.bounds(14, 22, 32, 14).width)
+            check(1920, 1080)
+            check(1240, 1080)
+            check(1920, 1080, reserved = button * 2)
+        }
+    }
+
+    @Test fun miniPlayerObservesAndReleasesTheCurrentHostLayout() {
+        val source = SourceRule.structural(
+            "src/main/java/com/goldenageretro/launcher/hop/HopMiniPlayer.kt",
+            "Floating player geometry must follow measured view layouts and release its listener with the host.",
+        )
+        assertTrue("rememberPlayerViewport(host)" in source && "viewport.bounds(" in source)
+        assertTrue("view.addOnLayoutChangeListener(listener)" in source)
+        assertTrue("viewport.resize(right - left, bottom - top)" in source)
+        assertTrue("view.removeOnLayoutChangeListener(listener)" in source)
+        assertTrue("LocalWindowInfo.current.containerSize" !in source)
+    }
+
     @Test fun draggingAndRotationKeepThePlayerInBounds() {
         for (width in listOf(320, 640, 1240, 1920)) {
             val bounds = PlayerBounds(12, 48, width - 12, 730)

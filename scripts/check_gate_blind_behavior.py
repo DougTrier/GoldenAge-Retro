@@ -708,6 +708,8 @@ const hopDoBrowse = globalThis.__hopDoBrowse;
 
 # These exact replay names must survive refactors. Hardware/provider availability is tested separately.
 MUSIC_WATCH_REPLAYS = (
+    "livePlayerReachesBothEdgesAfterRotationWithoutReopening",
+    "miniPlayerObservesAndReleasesTheCurrentHostLayout",
     "musicReturnSurvivesRotationAndCannotHijackDiscoverOrGameHandoff",
     "abbreviatedCompilationRequiresIndependentEvidence",
     "discIdMatchesPublishedMusicBrainzExample",

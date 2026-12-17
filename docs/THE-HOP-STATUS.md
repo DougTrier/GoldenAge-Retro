@@ -427,3 +427,7 @@ boundaries, disc order and incomplete sets. A timing match can be shared by seve
    separate visits. Confirm the deck and selection survive and playback is never started by returning.
    A regular Discover or game visit must have no player return button. A successful game handoff
    must leave the music player closed.
+6. Keep the floating player on the same newspaper page through a landscape, portrait and landscape
+   cycle. Drag the disc to both horizontal edges before and after the cycle. Check that the expanded
+   controls fit and work. Repeat in the library on the same device. A disc that stays visible but stops
+   at the old portrait boundary fails. Restore the original rotation settings when done.

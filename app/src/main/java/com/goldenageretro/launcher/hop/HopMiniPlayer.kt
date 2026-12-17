@@ -10,6 +10,7 @@
 package com.goldenageretro.launcher.hop
 
 import android.content.Context
+import android.view.View
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -77,6 +78,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
@@ -110,6 +112,38 @@ internal data class PlayerBounds(val left: Int, val top: Int, val right: Int, va
     }
 }
 
+/** The activity and each dialog have distinct hosts. On devices that rotate in place the
+ * configuration can arrive before the new layout, leaving a cached window size one turn behind.
+ * Read both axes together from the measured host, including resizes with no orientation change.
+ */
+internal class PlayerViewport {
+    var size by mutableStateOf(IntSize.Zero)
+        private set
+
+    fun resize(width: Int, height: Int) {
+        size = IntSize(width.coerceAtLeast(0), height.coerceAtLeast(0))
+    }
+
+    fun bounds(left: Int, top: Int, right: Int, bottom: Int): PlayerBounds {
+        val measured = size
+        return PlayerBounds(left, top, measured.width - right, measured.height - bottom)
+    }
+}
+
+@Composable
+private fun rememberPlayerViewport(view: View): PlayerViewport {
+    val viewport = remember(view) { PlayerViewport() }
+    DisposableEffect(view, viewport) {
+        val listener = View.OnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
+            viewport.resize(right - left, bottom - top)
+        }
+        view.addOnLayoutChangeListener(listener)
+        viewport.resize(view.width, view.height)
+        onDispose { view.removeOnLayoutChangeListener(listener) }
+    }
+    return viewport
+}
+
 /** A full-screen dialog has a separate Android window. Anchor the popup to that window while it owns the screen. */
 @Composable
 internal fun HopDialogPlayer() {
@@ -124,7 +158,10 @@ internal fun HopMiniPlayer(player: HopPlayer, router: ShellRouterState) {
     val record = table.record ?: return
     val media = player.media ?: return
     val density = LocalDensity.current
-    val size = LocalWindowInfo.current.containerSize
+    val host = LocalView.current
+    val viewport = rememberPlayerViewport(host)
+    val size = viewport.size
+    if (size.width == 0 || size.height == 0) return
     val layout = LocalLayoutDirection.current
     val insets = WindowInsets.safeDrawing
     val keyboard = LocalTypewriterController.current?.active == true || rememberKeyboardShown()
@@ -132,17 +169,17 @@ internal fun HopMiniPlayer(player: HopPlayer, router: ShellRouterState) {
     val bbs = router.page == Page.BBS && router.overlayFlags().none { it }
     val margin = with(density) { 6.dp.roundToPx() }
     val button = with(density) { 48.dp.roundToPx() }
-    val safe = PlayerBounds(
+    val safe = viewport.bounds(
         margin + insets.getLeft(density, layout), margin + insets.getTop(density),
-        size.width - margin - insets.getRight(density, layout),
-        size.height - margin - insets.getBottom(density) - if (bbs) button * 2 else 0,
+        margin + insets.getRight(density, layout),
+        margin + insets.getBottom(density) + if (bbs) button * 2 else 0,
     )
     if (keyboard || safe.width < button || safe.height < button) {
         LaunchedEffect(Unit) { player.expanded = false }
         return
     }
     val context = LocalContext.current.applicationContext
-    val display = LocalView.current.display?.displayId ?: 0
+    val display = host.display?.displayId ?: 0
     val pref = remember { context.getSharedPreferences("goldenage-hop", Context.MODE_PRIVATE) }
     val surface = when {
         router.discoverOpen -> "discover"
@@ -191,7 +228,7 @@ internal fun HopMiniPlayer(player: HopPlayer, router: ShellRouterState) {
             val miniLabel = stringResource(R.string.hop_player_mini, record.track.title)
             Box(
                 Modifier.size(48.dp).clip(CircleShape).background(Glass).border(1.dp, Neon, CircleShape)
-                    .pointerInput(safe, id) {
+                    .pointerInput(safe, id, button) {
                         detectDragGestures(onDragEnd = {
                             pref.edit { putFloat("$id-x", x); putFloat("$id-y", y) }
                         }) { change, delta ->

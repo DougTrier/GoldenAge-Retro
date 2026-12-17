@@ -21,7 +21,7 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 
 **Published download: Version 1.34.0.1 · build 43** · Android 11 or later (API 30+) · Signed APK (`37.2 MiB`)
 
-**Current source: Version 1.34.1.0 · build 44.** See the [build 44 source notes](docs/releases/build44.md) for the floating music player, CD identification and Pocket Watch Music Edition.
+**Current source: Version 1.34.1.1 · build 45.** See the [build 45 source notes](docs/releases/build45.md) for the floating music player, rotation fix, CD identification and Pocket Watch Music Edition.
 
 1. Download the **[signed APK][apk]** directly on your handheld, or copy it over from a computer (also listed on the [GitHub release page][release] with its [SHA-256 checksum][checksum]).
 2. Open the APK from **Downloads** and allow your browser or file manager to install unknown apps if Android asks.
