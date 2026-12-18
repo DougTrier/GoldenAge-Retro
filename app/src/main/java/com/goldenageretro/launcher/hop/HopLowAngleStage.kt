@@ -75,8 +75,6 @@ internal object HopLowAngleStage {
     private const val CHASSIS_SY = 3.45f
     private const val LENS_SX = CHASSIS_SX * 0.66f
     private const val LENS_SY = CHASSIS_SY * 0.635f
-    private const val GIMBAL_SHIFT_X = 54f
-    private const val GIMBAL_SHIFT_Y = -50f
     private const val GIMBAL_SCALE_MUL = 0.47f
     private const val ARM_SCALE_MUL = 0.565f
     // The arm sprite already contains perspective. Beyond the LP edge, ease out the groove
@@ -91,13 +89,35 @@ internal object HopLowAngleStage {
     internal fun armWidthScale(blend: Float) = 1f - 0.28f * blend
     internal fun armHeightScale(blend: Float) = 1f - 0.068f * blend
     // The parked needle hangs over the plinth, past the platter skirt and above the power switch.
-    internal const val DOCK_X = 314f
-    internal const val DOCK_Y = -189f
+    internal const val DOCK_X = 368f
+    internal const val DOCK_Y = -195f
     // Clockwise yaw in the close-up. Keep the cartridge sides vertical and the tip fixed.
     internal val headSlope = kotlin.math.tan(Math.toRadians(7.0)).toFloat()
     private const val SPINDLE_REF_X = 354f
     private const val SPINDLE_REF_Y = 484f
     private const val REC_OFFSET_Y = -18f
+
+    // chassis.webp defines the socket. The mounting flange is centred at (133.5, 166)
+    // in the 267 x 223 gimbal sprite, below the bearing where the tube attaches.
+    private const val SOCKET_X = SPINDLE_REF_X + (CHASSIS_GIMBAL_X - CHASSIS_SPINDLE_X) * CHASSIS_SX
+    private const val SOCKET_Y = SPINDLE_REF_Y + (CHASSIS_GIMBAL_Y - CHASSIS_SPINDLE_Y) * CHASSIS_SY
+    internal const val PIVOT_X = SOCKET_X + 10f
+    internal const val PIVOT_Y = SOCKET_Y - 58f
+
+    internal fun gimbalBounds(width: Int, height: Int, s: Float, ox: Float, oy: Float): androidx.compose.ui.unit.IntRect {
+        val scale = CHASSIS_SX * GIMBAL_SCALE_MUL * s
+        val w = (width * scale).roundToInt().coerceAtLeast(1)
+        val h = (height * scale).roundToInt().coerceAtLeast(1)
+        val x = (ox + SOCKET_X * s - w * 0.5f).roundToInt()
+        val y = (oy + SOCKET_Y * s - h * (166f / 223f)).roundToInt()
+        return androidx.compose.ui.unit.IntRect(x, y, x + w, y + h)
+    }
+
+    private fun DrawScope.drawGimbal(bmp: ImageBitmap?, s: Float, ox: Float, oy: Float) {
+        if (bmp == null) return
+        val bounds = gimbalBounds(bmp.width, bmp.height, s, ox, oy)
+        drawImage(bmp, IntOffset.Zero, IntSize(bmp.width, bmp.height), bounds.topLeft, bounds.size)
+    }
     private const val LP_DISC_RX = 755f
     private const val DISC_FIT = 0.992f
     private const val LP_DISC_RY = 371f
@@ -157,12 +177,8 @@ internal object HopLowAngleStage {
         val (s, ox, oy) = coverFit(canvasSize)
         val rx = (pos.x - ox) / s
         val ry = (pos.y - oy) / s
-        val chOx = SPINDLE_REF_X - CHASSIS_SPINDLE_X * CHASSIS_SX
-        val chOy = SPINDLE_REF_Y - CHASSIS_SPINDLE_Y * CHASSIS_SY
-        val gimbalX = chOx + CHASSIS_GIMBAL_X * CHASSIS_SX + GIMBAL_SHIFT_X
-        val gimbalY = chOy + CHASSIS_GIMBAL_Y * CHASSIS_SY + GIMBAL_SHIFT_Y
         return when {
-            kotlin.math.hypot(rx - gimbalX, ry - gimbalY) < 155f -> HopControl.CUE
+            kotlin.math.hypot(rx - PIVOT_X, ry - PIVOT_Y) < 155f -> HopControl.CUE
             else -> null
         }
     }
@@ -173,8 +189,6 @@ internal object HopLowAngleStage {
         val chOy = SPINDLE_REF_Y - CHASSIS_SPINDLE_Y * CHASSIS_SY
         val spindleX = SPINDLE_REF_X
         val spindleY = SPINDLE_REF_Y
-        val gimbalX = chOx + CHASSIS_GIMBAL_X * CHASSIS_SX + GIMBAL_SHIFT_X
-        val gimbalY = chOy + CHASSIS_GIMBAL_Y * CHASSIS_SY + GIMBAL_SHIFT_Y
         val knobX = chOx + CHASSIS_KNOB_X * CHASSIS_SX
         val knobY = chOy + CHASSIS_KNOB_Y * CHASSIS_SY
 
@@ -221,7 +235,7 @@ internal object HopLowAngleStage {
         // Seated static-plate fast path (`HOP-PERF-002` / `HOP-PERF-005`): applies to EVERY seated 12-inch LP
         // (including 1- and 2-track singles/EPs!) so Mali-G57 & Adreno render seated Close-Up in 1 opaque blit!
         if (!isSingle && playing != null && table.arrival >= 1f && table.flipProgress >= 1f) {
-            if (drawSeatedFastPath(scene, playing, dustCoverClosed, useProportional, s, ox, oy, chOx, chOy, recCx, recCy, plS, gimbalX, gimbalY, knobX, knobY, spindlePx)) {
+            if (drawSeatedFastPath(scene, playing, dustCoverClosed, useProportional, s, ox, oy, chOx, chOy, recCx, recCy, plS, knobX, knobY, spindlePx)) {
                 return
             }
         }
@@ -286,18 +300,10 @@ internal object HopLowAngleStage {
             drawSprite("low-angle/spindle.webp", recCx, recCy, plS * 0.68f, anchorY = 0.84f)
         }
 
-        // 10. Stationary chrome gimbal bearing assembly positioned NE cleanly clear of the spinning LP platter rim.
-        drawSprite(
-            "low-angle/gimbal.webp",
-            refCx = gimbalX,
-            refCy = gimbalY - 12f,
-            sx = CHASSIS_SX * GIMBAL_SCALE_MUL,
-            anchorX = 0.50f,
-            anchorY = 0.62f,
-        )
+        drawGimbal(scene.art.sprite("low-angle/gimbal.webp"), s, ox, oy)
 
         // 11. Rigid S-shaped chrome tonearm pivoted cleanly inside gimbal yoke + wet-mirror shadow on glossy vinyl.
-        drawPivotedTonearm(scene, Offset(ox + (gimbalX + 10f) * s, oy + (gimbalY - 14f) * s), CHASSIS_SX * ARM_SCALE_MUL * s)
+        drawPivotedTonearm(scene, Offset(ox + PIVOT_X * s, oy + PIVOT_Y * s), CHASSIS_SX * ARM_SCALE_MUL * s)
 
         // 11. Subtle illuminated cobalt-blue indicator ring on the bottom-right chrome knob when motor runs.
         if (table.motor) {
@@ -329,8 +335,6 @@ internal object HopLowAngleStage {
         recCx: Float,
         recCy: Float,
         plS: Float,
-        gimbalX: Float,
-        gimbalY: Float,
         knobX: Float,
         knobY: Float,
         spindlePx: Offset,
@@ -360,8 +364,6 @@ internal object HopLowAngleStage {
             recCx = recCx,
             recCy = recCy,
             plS = plS,
-            gimbalX = gimbalX,
-            gimbalY = gimbalY,
             spindlePx = spindlePx,
             discRadius = discRadius,
         ) ?: return false
@@ -410,7 +412,7 @@ internal object HopLowAngleStage {
                 IntSize(bw.roundToInt().coerceAtLeast(1), bh.roundToInt().coerceAtLeast(1)),
             )
         }
-        drawPivotedTonearm(scene, Offset(ox + (gimbalX + 10f) * s, oy + (gimbalY - 14f) * s), CHASSIS_SX * ARM_SCALE_MUL * s)
+        drawPivotedTonearm(scene, Offset(ox + PIVOT_X * s, oy + PIVOT_Y * s), CHASSIS_SX * ARM_SCALE_MUL * s)
         if (table.motor) {
             scene.art.sprite("low-angle/power-on.webp")?.let { bmp ->
                 val bw = bmp.width * LENS_SX * s
@@ -451,8 +453,6 @@ internal object HopLowAngleStage {
         recCx: Float,
         recCy: Float,
         plS: Float,
-        gimbalX: Float,
-        gimbalY: Float,
         spindlePx: Offset,
         discRadius: Float,
     ): ImageBitmap? {
@@ -501,17 +501,7 @@ internal object HopLowAngleStage {
                     style = Stroke(width = 1.6f * s),
                 )
             }
-            if (gimbalBmp != null) {
-                val gw = gimbalBmp.width * CHASSIS_SX * GIMBAL_SCALE_MUL * s
-                val gh = gimbalBmp.height * CHASSIS_SX * GIMBAL_SCALE_MUL * s
-                val gl = ox + gimbalX * s - gw * 0.50f
-                val gt = oy + (gimbalY - 12f) * s - gh * 0.62f
-                drawImage(
-                    gimbalBmp, IntOffset.Zero, IntSize(gimbalBmp.width, gimbalBmp.height),
-                    IntOffset(gl.roundToInt(), gt.roundToInt()),
-                    IntSize(gw.roundToInt().coerceAtLeast(1), gh.roundToInt().coerceAtLeast(1)),
-                )
-            }
+            drawGimbal(gimbalBmp, s, ox, oy)
         }
         cachedSeatedKey = key
         cachedSeatedBmp = bmp
@@ -1470,7 +1460,7 @@ internal object HopLowAngleStage {
         }
         if (table.record != null && table.shape.covers(radius) && table.arrival >= 1f && table.flipProgress >= 1f) {
             val tipY = (tip.x * depth * kotlin.math.sin(rad) + tip.y * kotlin.math.cos(rad)).toFloat() * armHeightScale(blend)
-            val center = pivotPx + Offset(-846.46f, 301.3f) * unit
+            val center = pivotPx + Offset(SPINDLE_REF_X - PIVOT_X, SPINDLE_REF_Y + REC_OFFSET_Y - PIVOT_Y) * unit
             val contact = Offset(pivotPx.x + tipX, pivotPx.y + tipY)
             val discRatio = if (table.format == HopFormat.SINGLE) SINGLE_DISC_RX / LP_DISC_RX else 1f
             val m = discRatio * DISC_FIT * 0.993f
@@ -1509,7 +1499,7 @@ internal object HopLowAngleStage {
 
     private fun DrawScope.drawArmTube(pivot: Offset, joint: Offset, blend: Float, unit: Float, shadow: Float) {
         // Only the curve moves. The bearing and the small black arm rest stay on the chassis.
-        val rest = pivot + Offset(125f, 128f) * unit
+        val rest = pivot + Offset(159f, 122f) * unit
         drawOval(Color(0x66000000), rest + Offset(-27f, 64f) * unit, Size(61f, 25f) * unit)
         drawOval(Color(0xFF252321), rest + Offset(-24f, 60f) * unit, Size(48f, 21f) * unit)
         drawLine(Color(0xFF222120), rest + Offset(0f, 25f) * unit, rest + Offset(0f, 72f) * unit, 17f * unit)
@@ -1530,7 +1520,9 @@ internal object HopLowAngleStage {
             points[i * 4 + 2] = centre.x + n.x
             points[i * 4 + 3] = centre.y + n.y
         }
-        drawCircle(Color(0xFF373533), 32f * unit, pivot)
+        drawCircle(Color(0xFF1B1919), 31f * unit, pivot)
+        drawCircle(Color(0xFFC3BCB2), 29f * unit, pivot)
+        drawCircle(Color(0xFF373533), 26f * unit, pivot)
         drawIntoCanvas { canvas ->
             canvas.nativeCanvas.withSave {
                 translate(0f, shadow)
@@ -1555,10 +1547,6 @@ internal object HopLowAngleStage {
         armW: Float = 546f,
         armH: Float = 343f,
     ): Float {
-        val chOx = SPINDLE_REF_X - CHASSIS_SPINDLE_X * CHASSIS_SX
-        val chOy = SPINDLE_REF_Y - CHASSIS_SPINDLE_Y * CHASSIS_SY
-        val pivotX = chOx + CHASSIS_GIMBAL_X * CHASSIS_SX + GIMBAL_SHIFT_X + 10f
-        val pivotY = chOy + CHASSIS_GIMBAL_Y * CHASSIS_SY + GIMBAL_SHIFT_Y - 14f
         val recCx = SPINDLE_REF_X
         val recCy = SPINDLE_REF_Y + REC_OFFSET_Y
         // Both formats share one physical rest. Interpolate beyond the single's edge so a
@@ -1587,8 +1575,8 @@ internal object HopLowAngleStage {
         repeat(14) {
             val mid = (lo + hi) * 0.5
             val rad = baseRad + Math.toRadians(mid)
-            val sx = pivotX + reachX * kotlin.math.cos(rad)
-            val sy = pivotY + reachY * kotlin.math.sin(rad)
+            val sx = PIVOT_X + reachX * kotlin.math.cos(rad)
+            val sy = PIVOT_Y + reachY * kotlin.math.sin(rad)
             // Invert the same homography used by withPlatterPerspective, including rim inset.
             val dy = (sy - recCy) / LP_PERSP_A
             val radius = kotlin.math.hypot((sx - recCx) / LP_PERSP_W_MID, dy) / (1.0 + LP_PERSP_K * dy)

@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.34.1.2 · build 46**. The [release notes](docs/releases/v1.34.1.2.md) identify the signed APK, checksum and release checks.
 
-**Current source: Version 1.34.1.2 · build 46.** See the [build 46 source notes](docs/releases/build46.md) for turntable controls and close-up tonearm fixes.
+**Current source: Version 1.34.1.3 · build 47.** See the [build 47 source notes](docs/releases/build47.md) for the close-up tonearm base fix.
 
 ## Explore the features
 

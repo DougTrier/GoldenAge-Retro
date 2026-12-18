@@ -457,6 +457,33 @@ class HopArtworkAbuseTest {
     }
 
     @Test
+    fun closeUpBearingSeatsInTheSocketAndReceivesCueTaps() {
+        // Measure against the chassis, independently of the renderer. On the 773 x 336
+        // chassis the well spans x=547..668. Its near inside edge is at y=105.5.
+        val stage = HopLowAngleStage
+        for ((w, h) in listOf(1920 to 1080, 1280 to 720, 1240 to 1080, 1024 to 768, 720 to 1280)) {
+            val scale = w / 1464f
+            val oy = (h - 1080f * scale) / 2f
+            fun x(source: Float) = (354f + (source - 322.6f) * 2.76f) * scale
+            fun y(source: Float) = (484f + (source - 158.7f) * 3.45f) * scale + oy
+            val mount = stage.gimbalBounds(267, 223, scale, 0f, oy)
+            assertEquals(x(606.1f), mount.left + mount.width * 0.5f, 0.55f)
+            assertEquals(y(84.7f), mount.top + mount.height * (166f / 223f), 0.55f)
+            assertTrue("Cover the opening without crossing the rim at $w",
+                mount.left >= x(531f) && mount.left <= x(547f) &&
+                    mount.right >= x(668f) && mount.right <= x(687f))
+            assertEquals("The flange must reach the front lip at $w", y(105.5f), mount.bottom.toFloat(), 3f * scale + 1f)
+            val pivotX = stage.PIVOT_X * scale
+            val pivotY = stage.PIVOT_Y * scale + oy
+            assertEquals(mount.left + mount.width * (141.2f / 267f), pivotX, 1f)
+            assertEquals(mount.top + mount.height * (121.3f / 223f), pivotY, 1f)
+            val canvas = androidx.compose.ui.geometry.Size(w.toFloat(), h.toFloat())
+            assertEquals(HopControl.CUE, stage.hitControl(canvas, androidx.compose.ui.geometry.Offset(x(606f), y(85f))))
+            assertEquals(null, stage.hitControl(canvas, androidx.compose.ui.geometry.Offset(x(660f), y(110f))))
+        }
+    }
+
+    @Test
     fun closeUpArmParksLevelAndTravelsContinuouslyOnBothFormats() {
         val blend = HopLowAngleStage.restBlend(199f)
         val depth = HopLowAngleStage.armDepth(blend)
@@ -473,9 +500,9 @@ class HopArtworkAbuseTest {
         assertEquals(7.0, Math.toDegrees(kotlin.math.atan2(edgeY, edgeX)), 0.6)
         // The left edge of the black cartridge descends from (22,265) to (0,305).
         assertTrue("Vertical cartridge", kotlin.math.abs(width * (-22 * cos - 40 * sin / depth)) < 1.0)
-        val stylusX = 1200.46 + 2.76 * 0.565 * width * ((45 - 483) * cos - (342 - 56.6) * sin / depth) +
+        val stylusX = HopLowAngleStage.PIVOT_X.toDouble() + 2.76 * 0.565 * width * ((45 - 483) * cos - (342 - 56.6) * sin / depth) +
             HopLowAngleStage.DOCK_X
-        val stylusY = 164.7 + 2.76 * 0.565 * height * ((45 - 483) * sin * depth + (342 - 56.6) * cos) +
+        val stylusY = HopLowAngleStage.PIVOT_Y.toDouble() + 2.76 * 0.565 * height * ((45 - 483) * sin * depth + (342 - 56.6) * cos) +
             HopLowAngleStage.DOCK_Y
         assertTrue("Park the stylus beyond the platter skirt", stylusX > 354 + 279.3 * 2.76 * 1.045)
         assertTrue("Keep the cartridge clear of the switch", stylusY < 690.0)
@@ -497,8 +524,8 @@ class HopArtworkAbuseTest {
             val disc = if (single) RecordShape("single", 92f, 34f, 87f, 54.5f, 4f)
                 else RecordShape("lp", 158f, 53f, 152f, 63f, 3f)
             val a = Math.toRadians(HopLowAngleStage.solveStylusAngle(disc.dropRadius, single).toDouble())
-            val dx = 1200.46 - 354 + 1.5594 * (-438 * kotlin.math.cos(a) - 285.4 / 0.75 * kotlin.math.sin(a))
-            val dy = 164.7 - 466 + 1.5594 * (-438 * 0.75 * kotlin.math.sin(a) + 285.4 * kotlin.math.cos(a))
+            val dx = HopLowAngleStage.PIVOT_X.toDouble() - 354 + 1.5594 * (-438 * kotlin.math.cos(a) - 285.4 / 0.75 * kotlin.math.sin(a))
+            val dy = HopLowAngleStage.PIVOT_Y.toDouble() - 466 + 1.5594 * (-438 * 0.75 * kotlin.math.sin(a) + 285.4 * kotlin.math.cos(a))
             val v = dy / 362.45
             val radial = kotlin.math.hypot(dx / 747, v) / (1 + 0.151368 * v)
             val rim = 0.992 * (if (single) 446.0 / 755.0 else 1.0)

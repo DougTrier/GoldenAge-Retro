@@ -408,12 +408,12 @@ Reuses GoldenAge Retro's proven SMB 3.1.1 security boundary and **Project Warp S
 ## Turntable release qualification
 
 The behavioral gate requires passing tests for pitch placement, touch targets, draw order,
-close-up Stop, lamp clearance, cartridge alignment, lead-in placement and continuous arm travel on LPs and singles.
+close-up Stop, lamp clearance, bearing alignment, cue taps, cartridge alignment, lead-in placement and continuous arm travel on LPs and singles.
 
 On a dual-screen device, park the overhead arm and verify that the pitch slider clears its sweep.
 Tap both ends of the slider and reset it at the center. Swap displays and repeat the clearance check.
 On both a dual-screen and a single-screen handheld, open Close-up, flip the record, press Play,
-then Stop. Check that the bearing stays fixed, the cartridge clears the platter when parked,
+then Stop. Check that the bearing sits inside the circular recess with no exposed gap below it. Verify that it stays fixed, the cartridge clears the platter when parked,
 the needle stays in frame and the pitch and transport controls remain accessible in Overhead.
 Check that the rim clears the lamp before, during and after playback.
 At the start of each side, check that the needle drops between the lip and first groove.
