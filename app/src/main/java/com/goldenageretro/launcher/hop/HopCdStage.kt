@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -412,12 +414,17 @@ private fun HopCdStatusOverlay(
     onLoadDiscAnim: () -> Unit,
     onReturnToDigital: () -> Unit,
 ) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.layout.FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         val lidHint = when {
             machine.isLoadingDisc -> "GoldenAge Digital · Loading Disc..."
             machine.holdLocked -> "HOLD LOCKED · Unlock switch to control"
             machine.lidState == HopCdLidState.OPEN -> "Lid Open · Double-tap lid or tap Eject to close"
-            else -> "GoldenAge Digital · Double-tap lid or tap Eject"
+            else -> "Double-tap lid or tap Eject"
         }
         Box(
             Modifier
@@ -880,7 +887,7 @@ private fun HopCdJewelShelfCard(
         Box(
             (if (fullWidth) Modifier.fillMaxWidth().aspectRatio(238f / 204f)
             else Modifier.weight(1f).fillMaxWidth().aspectRatio(238f / 204f))
-                .clickable(onClick = onClick),
+                .hopRemoteFocus().clickable(onClick = onClick),
         ) {
             if (jewelClosed != null) {
                 Image(jewelClosed, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
@@ -898,7 +905,7 @@ private fun HopCdJewelShelfCard(
             }
         }
         HopCoverActionFooter(status = status, onLoad = onQuickLoad, onUnload = onQuickUnload, onExpand = onExpand)
-        Column(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth().hopRemoteFocus().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(
                 album.title,
                 maxLines = 1,
@@ -907,7 +914,7 @@ private fun HopCdJewelShelfCard(
             )
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 BasicText(
-                    HopCrate.formatBadgeText(resolved.provenance, album) + " · ${album.tracks.size} tracks",
+                    (resolved.provenance?.let { HopCrate.formatBadgeText(it, album) } ?: "Virtual CD") + " · ${album.tracks.size} tracks",
                     Modifier.weight(1f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -944,64 +951,78 @@ private fun HopCdJewelInspector(
     val showingBack = flipDeg > 90f
     val discSprite = art.sprite(if (showingBack) "cd-player/cd-disc-rainbow.webp" else "cd-player/cd-disc-label.webp")
 
-    Row(
+    HopMediaSplit(
         Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(12.dp))
             .background(Brush.radialGradient(listOf(Color(0xFF28221D), Color(0xFF120F0D))))
             .border(1.dp, CdBorder, RoundedCornerShape(12.dp))
             .padding(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-                if (!caseOpen && jewelClosed != null) {
-                    val ch = h * 0.88f
-                    val cw = ch * (jewelClosed.width.toFloat() / jewelClosed.height.toFloat())
-                    val lx = (w - cw) * 0.5f
-                    val ty = (h - ch) * 0.5f
-                    drawImage(jewelClosed, IntOffset.Zero, IntSize(jewelClosed.width, jewelClosed.height), IntOffset(lx.roundToInt(), ty.roundToInt()), IntSize(cw.roundToInt(), ch.roundToInt()))
-                    if (cover != null) {
-                        val insetL = (lx + cw * 0.135f).roundToInt()
-                        val insetT = (ty + ch * 0.032f).roundToInt()
-                        val insetW = (cw * 0.832f).roundToInt()
-                        val insetH = (ch * 0.936f).roundToInt()
-                        drawImage(cover, IntOffset.Zero, IntSize(cover.width, cover.height), IntOffset(insetL, insetT), IntSize(insetW, insetH))
-                    }
-                } else if (jewelOpen != null) {
-                    val ch = h * 0.88f
-                    val cw = minOf(w * 0.96f, ch * (jewelOpen.width.toFloat() / jewelOpen.height.toFloat()))
-                    val actualH = cw / (jewelOpen.width.toFloat() / jewelOpen.height.toFloat())
-                    val lx = (w - cw) * 0.5f
-                    val ty = (h - actualH) * 0.5f
-                    drawImage(jewelOpen, IntOffset.Zero, IntSize(jewelOpen.width, jewelOpen.height), IntOffset(lx.roundToInt(), ty.roundToInt()), IntSize(cw.roundToInt(), actualH.roundToInt()))
-                    // Booklet cover art visible inside left hinged clear acrylic lid
-                    if (cover != null) {
-                        val bL = (lx + cw * 0.032f).roundToInt()
-                        val bT = (ty + actualH * 0.08f).roundToInt()
-                        val bW = (cw * 0.415f).roundToInt()
-                        val bH = (actualH * 0.84f).roundToInt()
-                        drawImage(cover, IntOffset.Zero, IntSize(cover.width, cover.height), IntOffset(bL, bT), IntSize(bW, bH), alpha = 0.84f)
-                    }
-                    // Compact Disc seated cleanly on right-hand tray rosette — smooth 3D extruded flip between Label & Rainbow Data side!
-                    val discCx = lx + cw * 0.742f
-                    val discCy = ty + actualH * 0.505f
-                    val discR = actualH * 0.41f
-                    val flipLift = kotlin.math.sin(Math.toRadians(flipDeg.toDouble())).toFloat().coerceIn(0f, 1f)
-                    val equivYaw = if (showingBack) flipDeg - 180f else flipDeg
-                    if (flipLift > 0.02f) {
-                        drawOval(
-                            Color.Black.copy(alpha = 0.42f * flipLift),
-                            Offset(discCx - discR * (0.95f - flipLift * 0.35f), discCy - discR * 0.90f + flipLift * 14f),
-                            Size(discR * 2f * (0.95f - flipLift * 0.35f), discR * 1.85f),
-                        )
-                    }
-                    val edgeSlices = if (flipLift > 0.04f) 8 else 0
-                    for (s in edgeSlices downTo 1) {
-                        val xOff = (s - edgeSlices * 0.5f) * 2.2f * flipLift
+        art = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val w = size.width
+                    val h = size.height
+                    if (!caseOpen && jewelClosed != null) {
+                        val ratio = jewelClosed.width.toFloat() / jewelClosed.height.toFloat()
+                        val ch = minOf(h * 0.88f, w * 0.96f / ratio)
+                        val cw = ch * ratio
+                        val lx = (w - cw) * 0.5f
+                        val ty = (h - ch) * 0.5f
+                        drawImage(jewelClosed, IntOffset.Zero, IntSize(jewelClosed.width, jewelClosed.height), IntOffset(lx.roundToInt(), ty.roundToInt()), IntSize(cw.roundToInt(), ch.roundToInt()))
+                        if (cover != null) {
+                            val insetL = (lx + cw * 0.135f).roundToInt()
+                            val insetT = (ty + ch * 0.032f).roundToInt()
+                            val insetW = (cw * 0.832f).roundToInt()
+                            val insetH = (ch * 0.936f).roundToInt()
+                            drawImage(cover, IntOffset.Zero, IntSize(cover.width, cover.height), IntOffset(insetL, insetT), IntSize(insetW, insetH))
+                        }
+                    } else if (jewelOpen != null) {
+                        val ch = h * 0.88f
+                        val cw = minOf(w * 0.96f, ch * (jewelOpen.width.toFloat() / jewelOpen.height.toFloat()))
+                        val actualH = cw / (jewelOpen.width.toFloat() / jewelOpen.height.toFloat())
+                        val lx = (w - cw) * 0.5f
+                        val ty = (h - actualH) * 0.5f
+                        drawImage(jewelOpen, IntOffset.Zero, IntSize(jewelOpen.width, jewelOpen.height), IntOffset(lx.roundToInt(), ty.roundToInt()), IntSize(cw.roundToInt(), actualH.roundToInt()))
+                        // Booklet cover art visible inside left hinged clear acrylic lid
+                        if (cover != null) {
+                            val bL = (lx + cw * 0.032f).roundToInt()
+                            val bT = (ty + actualH * 0.08f).roundToInt()
+                            val bW = (cw * 0.415f).roundToInt()
+                            val bH = (actualH * 0.84f).roundToInt()
+                            drawImage(cover, IntOffset.Zero, IntSize(cover.width, cover.height), IntOffset(bL, bT), IntSize(bW, bH), alpha = 0.84f)
+                        }
+                        // Compact Disc seated cleanly on right-hand tray rosette — smooth 3D extruded flip between Label & Rainbow Data side!
+                        val discCx = lx + cw * 0.742f
+                        val discCy = ty + actualH * 0.505f
+                        val discR = actualH * 0.41f
+                        val flipLift = kotlin.math.sin(Math.toRadians(flipDeg.toDouble())).toFloat().coerceIn(0f, 1f)
+                        val equivYaw = if (showingBack) flipDeg - 180f else flipDeg
+                        if (flipLift > 0.02f) {
+                            drawOval(
+                                Color.Black.copy(alpha = 0.42f * flipLift),
+                                Offset(discCx - discR * (0.95f - flipLift * 0.35f), discCy - discR * 0.90f + flipLift * 14f),
+                                Size(discR * 2f * (0.95f - flipLift * 0.35f), discR * 1.85f),
+                            )
+                        }
+                        val edgeSlices = if (flipLift > 0.04f) 8 else 0
+                        for (s in edgeSlices downTo 1) {
+                            val xOff = (s - edgeSlices * 0.5f) * 2.2f * flipLift
+                            drawIntoCanvas { c ->
+                                c.nativeCanvas.withSave {
+                                    CdCamera.save()
+                                    CdCamera.setLocation(0f, 0f, -38f)
+                                    CdCamera.rotateY(equivYaw)
+                                    CdCamera.getMatrix(CdMatrix)
+                                    CdCamera.restore()
+                                    CdMatrix.postScale(1f + flipLift * 0.08f, 1f + flipLift * 0.08f)
+                                    CdMatrix.postTranslate(discCx + xOff, discCy - flipLift * 14f)
+                                    concat(CdMatrix)
+                                    val edgeCol = if (s % 2 == 0) Color(0xFFE6F4FF) else Color(0xFF8AA8C0)
+                                    drawCircle(edgeCol.copy(alpha = 0.92f), discR, Offset.Zero, style = Stroke(width = 4.5f))
+                                }
+                            }
+                        }
                         drawIntoCanvas { c ->
                             c.nativeCanvas.withSave {
                                 CdCamera.save()
@@ -1010,55 +1031,41 @@ private fun HopCdJewelInspector(
                                 CdCamera.getMatrix(CdMatrix)
                                 CdCamera.restore()
                                 CdMatrix.postScale(1f + flipLift * 0.08f, 1f + flipLift * 0.08f)
-                                CdMatrix.postTranslate(discCx + xOff, discCy - flipLift * 14f)
+                                CdMatrix.postTranslate(discCx, discCy - flipLift * 14f)
                                 concat(CdMatrix)
-                                val edgeCol = if (s % 2 == 0) Color(0xFFE6F4FF) else Color(0xFF8AA8C0)
-                                drawCircle(edgeCol.copy(alpha = 0.92f), discR, Offset.Zero, style = Stroke(width = 4.5f))
-                            }
-                        }
-                    }
-                    drawIntoCanvas { c ->
-                        c.nativeCanvas.withSave {
-                            CdCamera.save()
-                            CdCamera.setLocation(0f, 0f, -38f)
-                            CdCamera.rotateY(equivYaw)
-                            CdCamera.getMatrix(CdMatrix)
-                            CdCamera.restore()
-                            CdMatrix.postScale(1f + flipLift * 0.08f, 1f + flipLift * 0.08f)
-                            CdMatrix.postTranslate(discCx, discCy - flipLift * 14f)
-                            concat(CdMatrix)
-                            if (discSprite != null) {
-                                val ri = discR.roundToInt()
-                                drawImage(discSprite, IntOffset.Zero, IntSize(discSprite.width, discSprite.height), IntOffset(-ri, -ri), IntSize(ri * 2, ri * 2))
-                            }
-                            if (showingBack) {
-                                with(HopVinylShader) {
-                                    drawCdDiffractionOverlay(Offset.Zero, discR * 0.98f, phaseDeg + flipDeg, intensity = 0.65f)
+                                if (discSprite != null) {
+                                    val ri = discR.roundToInt()
+                                    drawImage(discSprite, IntOffset.Zero, IntSize(discSprite.width, discSprite.height), IntOffset(-ri, -ri), IntSize(ri * 2, ri * 2))
                                 }
-                            } else if (discFaceArt != null) {
-                                val clip = Path().apply {
-                                    addOval(Rect(-discR * 0.95f, -discR * 0.95f, discR * 0.95f, discR * 0.95f))
-                                    addOval(Rect(-discR * 0.28f, -discR * 0.28f, discR * 0.28f, discR * 0.28f))
-                                    fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
-                                }
-                                clipPath(clip) {
-                                    val ri = (discR * 0.95f).roundToInt()
-                                    drawImage(discFaceArt, IntOffset.Zero, IntSize(discFaceArt.width, discFaceArt.height), IntOffset(-ri, -ri), IntSize(ri * 2, ri * 2), alpha = 0.94f)
+                                if (showingBack) {
+                                    with(HopVinylShader) {
+                                        drawCdDiffractionOverlay(Offset.Zero, discR * 0.98f, phaseDeg + flipDeg, intensity = 0.65f)
+                                    }
+                                } else if (discFaceArt != null) {
+                                    val clip = Path().apply {
+                                        addOval(Rect(-discR * 0.95f, -discR * 0.95f, discR * 0.95f, discR * 0.95f))
+                                        addOval(Rect(-discR * 0.28f, -discR * 0.28f, discR * 0.28f, discR * 0.28f))
+                                        fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+                                    }
+                                    clipPath(clip) {
+                                        val ri = (discR * 0.95f).roundToInt()
+                                        drawImage(discFaceArt, IntOffset.Zero, IntSize(discFaceArt.width, discFaceArt.height), IntOffset(-ri, -ri), IntSize(ri * 2, ri * 2), alpha = 0.94f)
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
-        }
-
+        },
+    ) {
         Column(
             Modifier
-                .width(220.dp)
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(CdPanelBg)
                 .border(1.dp, CdBorder, RoundedCornerShape(10.dp))
-                .padding(12.dp),
+                .verticalScroll(rememberScrollState()).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             BasicText(
@@ -1068,7 +1075,7 @@ private fun HopCdJewelInspector(
                 style = TextStyle(color = CdGold, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
             )
             BasicText(
-                listOf(album.artist, HopCrate.formatBadgeText(resolved.provenance, album), "${album.tracks.size} tracks")
+                listOf(album.artist, (resolved.provenance?.let { HopCrate.formatBadgeText(it, album) } ?: "Virtual CD"), "${album.tracks.size} tracks")
                     .filter(String::isNotBlank)
                     .joinToString(" · "),
                 maxLines = 2,

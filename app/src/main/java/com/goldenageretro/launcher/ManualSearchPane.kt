@@ -26,7 +26,9 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -484,6 +486,32 @@ internal fun manualFieldStyle(theme: Theme): TextStyle {
         fontFamily = fontFamily(type), fontWeight = FontWeight(type.weight))
 }
 
+// Keep the IME edit buffer independent of search-result recompositions. Only an external
+// change (Clear or a restored place) should replace the keyboard's live composing range.
+private class ManualQueryBuffer(initial: String) {
+    val field = TextFieldState(initial)
+    private var sent = initial
+    private var rendered = initial
+
+    fun sync(query: String) {
+        // An unrelated recomposition can still carry the preceding search result.
+        if (query == rendered) return
+        rendered = query
+        if (query == sent) return
+        sent = query
+        if (field.text.toString() != query) field.setTextAndPlaceCursorAtEnd(query)
+    }
+
+    suspend fun observe(send: (String) -> Unit) {
+        snapshotFlow { field.text.toString() }.collect { next ->
+            if (next != sent) {
+                sent = next
+                send(next)
+            }
+        }
+    }
+}
+
 /** The search field, with Clear once words are typed. The keyboard opens only when asked (INV-307); no microphone. */
 @Composable
 internal fun SearchBand(theme: Theme, query: String, status: ManualKeepStatus, reading: ManualReading,
@@ -493,6 +521,10 @@ internal fun SearchBand(theme: Theme, query: String, status: ManualKeepStatus, r
     onTyping: (Boolean) -> Unit = {}) {
     var focused by remember { mutableStateOf(false) }
     val entry = rememberKeyboardOnRequest()
+    val edits = remember(reading) { ManualQueryBuffer(query) }
+    val send by rememberUpdatedState(onQuery)
+    LaunchedEffect(edits) { edits.observe { send(it) } }
+    SideEffect { edits.sync(query) }
     val typingChanged by rememberUpdatedState(onTyping)
     SideEffect { typingChanged(entry.typing) }
     DisposableEffect(Unit) { onDispose { typingChanged(false) } }
@@ -519,15 +551,15 @@ internal fun SearchBand(theme: Theme, query: String, status: ManualKeepStatus, r
             contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) Copy(stringResource(hint), theme, color = ColorRole.MUTED)
             // The field's own reveals are the app's own page movement, never the reader's (baseline 186).
-            BasicTextField(query, onQuery, Modifier.fillMaxWidth().keyboardField(entry)
+            BasicTextField(edits.field, Modifier.fillMaxWidth().keyboardField(entry)
                 .onFocusChanged {
                     focused = it.isFocused
                     reading.observe { focus("field", it.isFocused) } // passive, isolated evidence (baseline 188 C1)
-                }.semantics { contentDescription = name }, singleLine = true,
+                }.semantics { contentDescription = name }, lineLimits = TextFieldLineLimits.SingleLine,
                 textStyle = manualFieldStyle(theme),
                 cursorBrush = SolidColor(theme.ink(ColorRole.FOCUS)),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }))
+                onKeyboardAction = { keyboard?.hide() })
         }
         if (query.isNotEmpty()) FloorTarget(ROLE_CLEAR) {
             Box(Modifier.defaultMinSize(minHeight = theme.metric(MetricRole.COMPACT).dp)

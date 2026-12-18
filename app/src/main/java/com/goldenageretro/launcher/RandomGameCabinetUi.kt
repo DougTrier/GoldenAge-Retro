@@ -218,7 +218,12 @@ internal fun ReelBank(theme: Theme, drums: Map<Reel, Drum>, narrow: Boolean, mod
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Reel.entries.forEach { reel ->
                 Box(Modifier.weight(weight(reel)), contentAlignment = Alignment.Center) {
-                    Copy(stringResource(reelName(reel)).uppercase(), theme, MetricRole.CAPTION, ColorRole.TRIM,
+                    val heading = when {
+                        narrow && reel == Reel.Generation -> "ERA"
+                        narrow && reel == Reel.Platform -> "SYSTEM"
+                        else -> stringResource(reelName(reel)).uppercase()
+                    }
+                    Copy(heading, theme, MetricRole.CAPTION, ColorRole.TRIM,
                         weight = 700, maxLines = 1, centred = true, scale = 0.85f)
                 }
             }

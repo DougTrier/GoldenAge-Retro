@@ -47,6 +47,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -70,7 +71,7 @@ private data class QuickActionEntry(
 )
 
 /**
- * Controller quick actions (WF-10, approved C50-R016): the mapped Menu/Start control opens this balanced 2-column
+ * Controller quick actions (WF-10, approved C50-R016): the mapped Menu/Start control opens this adaptive
  * quick-jump deck from any page, so Random game, The Hop, Voice search, Capture, and main sections are one press
  * away without scrolling or overflow. Back closes only the menu; focus starts on Random game.
  */
@@ -108,16 +109,17 @@ internal fun QuickActionsPanel(theme: Theme, onAction: (QuickAction) -> Unit, on
                 }
             }
         }
+        val stacked = with(LocalDensity.current) { window.containerSize.width.toDp() < 520.dp * fontScale }
         val corner = theme.metric(MetricRole.CORNER).dp
         val outline = theme.metric(MetricRole.OUTLINE).dp
         Column(
             Modifier
-                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .padding(horizontal = if (stacked) 12.dp else 24.dp, vertical = 16.dp)
                 .widthIn(min = 320.dp, max = 640.dp)
                 .fillMaxWidth()
                 .themedSurface(theme)
                 .border(outline, theme.ink(ColorRole.ACCENT).copy(alpha = 0.85f), RoundedCornerShape(corner))
-                .padding(horizontal = 22.dp, vertical = 18.dp)
+                .padding(horizontal = if (stacked) 14.dp else 22.dp, vertical = 18.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -126,7 +128,7 @@ internal fun QuickActionsPanel(theme: Theme, onAction: (QuickAction) -> Unit, on
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Copy(stringResource(R.string.quick_title), theme, MetricRole.TITLE, ColorRole.ACCENT)
                     Copy("Jump anywhere \u00B7 B to close", theme, MetricRole.CAPTION, ColorRole.MUTED)
                 }
@@ -146,7 +148,16 @@ internal fun QuickActionsPanel(theme: Theme, onAction: (QuickAction) -> Unit, on
                     .background(theme.ink(ColorRole.ACCENT).copy(alpha = 0.25f)),
             )
             for ((left, right) in rows) {
-                Row(
+                if (stacked) {
+                    for (entry in listOf(left, right)) {
+                        QuickActionTile(
+                            entry = entry,
+                            theme = theme,
+                            modifier = Modifier.fillMaxWidth().then(if (entry.primary) Modifier.focusRequester(first) else Modifier),
+                            onClick = { onAction(entry.action) },
+                        )
+                    }
+                } else Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

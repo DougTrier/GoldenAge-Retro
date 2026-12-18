@@ -436,7 +436,7 @@ internal fun LibrarySecondaryModalsHost(
         key(pickerEpoch) {
             LibraryPlatformPanel(
                 theme, platformPanelData, platformPanelActions,
-                Modifier.fillMaxWidth().fillMaxHeight(PICKER_HEIGHT).padding(horizontal = 12.dp), sheet = true,
+                Modifier.fillMaxWidth().fillMaxHeight(PICKER_HEIGHT).padding(horizontal = 12.dp), sheet = true, dismissSheet = onDismissPicker,
             )
         }
     }

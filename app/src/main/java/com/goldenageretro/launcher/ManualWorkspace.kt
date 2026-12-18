@@ -228,7 +228,9 @@ private fun ManualWorkspaceBody(
     // and the field mounted. Neither the query nor the height that the controls themselves change gates this.
     var searchTyping by remember(reading) { mutableStateOf(false) }
     var resourceHeaderSearch by remember { mutableStateOf<HelpResourceHeaderSearch?>(null) }
-    val compactInput = narrow && !resources && state.active == WorkspacePane.MANUAL &&
+    // A landscape phone can fit two columns but lose most of its height to the IME.
+    val short = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() < 430.dp }
+    val compactInput = (narrow || short) && !resources && state.active == WorkspacePane.MANUAL &&
         searchTyping && rememberKeyboardShown()
     ManualViewport945(
         theme, "workspace", state.active,

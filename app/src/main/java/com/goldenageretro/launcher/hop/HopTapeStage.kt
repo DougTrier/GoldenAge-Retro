@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -546,7 +548,12 @@ private fun HopTapeStatusOverlay(
     onCycleShell: () -> Unit,
     onReturnToNormalSpeed: () -> Unit,
 ) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.layout.FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
         val sideTag = if (side == HopTapeSide.SIDE_A) "SIDE A" else "SIDE B"
         Box(
             Modifier
@@ -555,7 +562,7 @@ private fun HopTapeStatusOverlay(
                 .border(1.dp, TapeBorder, RoundedCornerShape(8.dp))
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         ) {
-            BasicText("GoldenAge Tape · $sideTag · $stateTag", style = TextStyle(color = TapeCream, fontSize = 10.5.sp))
+            BasicText("$sideTag · $stateTag", style = TextStyle(color = TapeCream, fontSize = 10.5.sp))
         }
         if (volumePercent != null) {
             Box(
@@ -1366,7 +1373,7 @@ private fun HopTapeCaseShelfCard(
     ) {
         Box(
             (if (fullWidth) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth())
-                .clickable(onClick = onClick),
+                .hopRemoteFocus().clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Box(Modifier.fillMaxWidth().aspectRatio(279f / 145f)) {
@@ -1381,7 +1388,7 @@ private fun HopTapeCaseShelfCard(
             }
         }
         HopCoverActionFooter(status = status, onLoad = onQuickLoad, onUnload = onQuickUnload, onExpand = onExpand)
-        Column(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth().hopRemoteFocus().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(
                 album.title,
                 maxLines = 1,
@@ -1417,62 +1424,61 @@ private fun HopTapeCaseInspector(
     val jcard = art.sprite("tape-player/cassette-jcard.webp")
     val caseOpen = art.sprite("tape-player/cassette-case-open.webp")
 
-    Row(
+    HopMediaSplit(
         Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(12.dp))
             .background(Brush.radialGradient(listOf(Color(0xFF282019), Color(0xFF120E0B))))
             .border(1.dp, TapeBorder, RoundedCornerShape(12.dp))
             .padding(14.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-            if (showJCard && backJCard != null) {
-                Box(Modifier.fillMaxWidth(0.95f).aspectRatio(262f / 142f).clip(RoundedCornerShape(6.dp)).border(1.dp, TapeBorder, RoundedCornerShape(6.dp))) {
-                    Image(backJCard, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                }
-            } else if (showJCard && jcard != null) {
-                Box(Modifier.fillMaxWidth(0.95f).aspectRatio(262f / 142f)) {
-                    Image(jcard, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        // Left J-Card front panel with verified cover art
-                        Box(Modifier.weight(0.9f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            if (cover != null) {
-                                Image(cover, contentDescription = null, Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+        art = {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                if (showJCard && backJCard != null) {
+                    Box(Modifier.fillMaxWidth(0.95f).aspectRatio(262f / 142f).clip(RoundedCornerShape(6.dp)).border(1.dp, TapeBorder, RoundedCornerShape(6.dp))) {
+                        Image(backJCard, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                } else if (showJCard && jcard != null) {
+                    Box(Modifier.fillMaxWidth(0.95f).aspectRatio(262f / 142f)) {
+                        Image(jcard, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // Left J-Card front panel with verified cover art
+                            Box(Modifier.weight(0.9f).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                                if (cover != null) {
+                                    Image(cover, contentDescription = null, Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+                                }
                             }
-                        }
-                        // Center & right unfolded cream paper tracklist panels (Side A / Side B)
-                        Column(Modifier.weight(1.1f).fillMaxHeight().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            BasicText("SIDE A", style = TextStyle(color = Color(0xFF3A2918), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold))
-                            album.sideA.take(6).forEachIndexed { idx, tr ->
-                                BasicText("${idx + 1}. ${tr.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Color(0xFF261C12), fontSize = 10.sp))
-                            }
-                        }
-                        Column(Modifier.weight(1.0f).fillMaxHeight().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            BasicText("SIDE B", style = TextStyle(color = Color(0xFF3A2918), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold))
-                            if (album.sideB.isEmpty()) {
-                                BasicText("(Single-sided virtual tape)", style = TextStyle(color = Color(0xFF6B5B4B), fontSize = 9.5.sp))
-                            } else {
-                                album.sideB.take(6).forEachIndexed { idx, tr ->
+                            // Center & right unfolded cream paper tracklist panels (Side A / Side B)
+                            Column(Modifier.weight(1.1f).fillMaxHeight().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                BasicText("SIDE A", style = TextStyle(color = Color(0xFF3A2918), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold))
+                                album.sideA.take(6).forEachIndexed { idx, tr ->
                                     BasicText("${idx + 1}. ${tr.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Color(0xFF261C12), fontSize = 10.sp))
+                                }
+                            }
+                            Column(Modifier.weight(1.0f).fillMaxHeight().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                BasicText("SIDE B", style = TextStyle(color = Color(0xFF3A2918), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold))
+                                if (album.sideB.isEmpty()) {
+                                    BasicText("(Single-sided virtual tape)", style = TextStyle(color = Color(0xFF6B5B4B), fontSize = 9.5.sp))
+                                } else {
+                                    album.sideB.take(6).forEachIndexed { idx, tr ->
+                                        BasicText("${idx + 1}. ${tr.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Color(0xFF261C12), fontSize = 10.sp))
+                                    }
                                 }
                             }
                         }
                     }
+                } else if (caseOpen != null) {
+                    Image(caseOpen, contentDescription = null, Modifier.fillMaxHeight(0.9f), contentScale = ContentScale.Fit)
                 }
-            } else if (caseOpen != null) {
-                Image(caseOpen, contentDescription = null, Modifier.fillMaxHeight(0.9f), contentScale = ContentScale.Fit)
             }
-        }
-
+        },
+    ) {
         Column(
             Modifier
-                .width(220.dp)
+                .fillMaxWidth()
                 .clip(RoundedCornerShape(10.dp))
                 .background(TapePanelBg)
                 .border(1.dp, TapeBorder, RoundedCornerShape(10.dp))
-                .padding(12.dp),
+                .verticalScroll(rememberScrollState()).padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             BasicText(

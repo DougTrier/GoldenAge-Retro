@@ -26,6 +26,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -54,6 +56,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -1506,7 +1509,7 @@ internal fun HopCrateDrawer(
         mutableStateOf(memory.mode?.takeIf { memory.deck == deck } ?: initial)
     }
     androidx.compose.runtime.SideEffect { memory.mode = viewMode; memory.deck = deck }
-    var openAlbumKey by remember { mutableStateOf<String?>(null) }
+    var openAlbumKey by remember(deck) { mutableStateOf<String?>(null) }
     val sourceFilter = memory.filter
     val browseLimit = memory.limit
     val ctx = LocalContext.current
@@ -1522,73 +1525,69 @@ internal fun HopCrateDrawer(
     }
     val selectedAlbum = remember(filteredAlbums, openAlbumKey) { filteredAlbums.firstOrNull { it.key == openAlbumKey } }
 
+    val portrait = LocalWindowInfo.current.containerSize.let { it.height > it.width }
+    var pickingView by rememberSaveable { mutableStateOf(false) }
+    if (pickingView) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { pickingView = false }) {
+            Column(
+                Modifier.fillMaxWidth().background(CrateBg, RoundedCornerShape(12.dp))
+                    .padding(14.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                val shelfName = when (deck) {
+                    HopDeckMode.VINYL -> "3D Crate"
+                    HopDeckMode.CD -> "CD Shelf"
+                    HopDeckMode.TAPE -> "Tapes"
+                }
+                for ((name, mode) in listOf(shelfName to shelf, "Albums" to CrateViewMode.ALBUMS,
+                    "Records" to CrateViewMode.RECORDS, "List" to CrateViewMode.LIST)) {
+                    DeckKey(name, Modifier.fillMaxWidth(), viewMode == mode) {
+                        viewMode = mode
+                        openAlbumKey = null
+                        pickingView = false
+                    }
+                }
+                DeckKey(stringResource(R.string.hop_crate_choose_folder), Modifier.fillMaxWidth()) { pickingView = false; onChooseFolder() }
+                DeckKey("Network", Modifier.fillMaxWidth()) { pickingView = false; onOpenNetwork() }
+                DeckKey("Close", Modifier.fillMaxWidth()) { pickingView = false }
+            }
+        }
+    }
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.68f)).clickable(onClick = onDismiss),
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.68f))
+            .focusProperties { canFocus = false }.clickable(onClick = onDismiss),
         contentAlignment = Alignment.BottomCenter,
     ) {
         Column(
-            Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.84f)
+            Modifier.fillMaxWidth(0.94f).fillMaxHeight(if (portrait) 0.9f else 0.97f)
                 .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFF241A12), CrateBg)))
                 .border(1.5.dp, CrateGold, RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                 .clickable(enabled = false) {}
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(Modifier.weight(1f)) {
+                    val title = when (deck) {
+                        HopDeckMode.CD -> "CD Library"
+                        HopDeckMode.TAPE -> "Tape Library"
+                        HopDeckMode.VINYL -> stringResource(R.string.hop_crate_title)
+                    }
+                    BasicText(title, style = TextStyle(CrateGold, 16.sp, FontWeight.Bold, fontFamily = FontFamily.Serif))
                     BasicText(
-                        when (deck) {
-                            HopDeckMode.CD -> "CD Library"
-                            HopDeckMode.TAPE -> "Tape Library"
-                            HopDeckMode.VINYL -> stringResource(R.string.hop_crate_title)
-                        },
-                        maxLines = 1,
-                        style = TextStyle(color = CrateGold, fontSize = 18.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
+                        listOfNotNull(folderLabel, "(${tracks.size})").joinToString(" "),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(CrateGoldDim, 12.sp),
                     )
-                    BasicText(
-                        folderLabel?.let { "· $it (${tracks.size})" } ?: "(${tracks.size})",
-                        Modifier.widthIn(max = 110.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(color = CrateGoldDim, fontSize = 12.sp),
-                    )
-                    val shelfLabel = when (deck) {
-                        HopDeckMode.CD -> "CD Shelf"
-                        HopDeckMode.TAPE -> "Tapes"
-                        HopDeckMode.VINYL -> "3D Crate"
-                    }
-                    CratePill(shelfLabel, active = viewMode == shelf) {
-                        viewMode = shelf
-                        openAlbumKey = null
-                    }
-                    CratePill(stringResource(R.string.hop_crate_albums), active = viewMode == CrateViewMode.ALBUMS) {
-                        viewMode = CrateViewMode.ALBUMS
-                        openAlbumKey = null
-                    }
-                    CratePill("Records", active = viewMode == CrateViewMode.RECORDS) {
-                        viewMode = CrateViewMode.RECORDS
-                        openAlbumKey = null
-                    }
-                    CratePill("List", active = viewMode == CrateViewMode.LIST) {
-                        viewMode = CrateViewMode.LIST
-                        openAlbumKey = null
-                    }
-                    CratePill("Network", active = false, onClick = onOpenNetwork)
-                    CratePill(stringResource(R.string.hop_crate_choose_folder), active = false, onClick = onChooseFolder)
                 }
-                CratePill(stringResource(R.string.hop_crate_close), active = true, onClick = onDismiss)
+                DeckKey("View ▾", Modifier.width(76.dp)) { pickingView = true }
+                DeckKey(stringResource(R.string.hop_crate_close), Modifier.width(64.dp), action = onDismiss)
             }
             if (netRoots.isNotEmpty() || tracks.isNotEmpty()) {
-                HopSourceFilterAndPagerRow(
+                HopDrawerSources(
                     sourceFilter = sourceFilter,
                     roots = netRoots.filter { it.enabled },
                     page = scopedNetPage,
-                    large = false,
                     onSelect = { memory.selectSource(it); openAlbumKey = null },
                     onOpenNetwork = onOpenNetwork,
                     search = { HopMusicSearchButton(tracks, netManager) { onPlayTrack(it, true); onDismiss() } },
@@ -1606,6 +1605,7 @@ internal fun HopCrateDrawer(
                     scanning = scanning,
                     art = art,
                     largeSleeves = false,
+                    vertical = portrait,
                     table = table,
                     cdMachine = table?.cdMachine,
                     tapeMachine = table?.tapeMachine,
@@ -1620,6 +1620,41 @@ internal fun HopCrateDrawer(
                         onDismiss()
                     },
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HopDrawerSources(
+    sourceFilter: String,
+    roots: List<HopNetworkFolderRoot>,
+    page: HopNetworkIndexDb.TrackPageResult,
+    onSelect: (String) -> Unit,
+    onOpenNetwork: () -> Unit,
+    search: @Composable () -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    var picking by rememberSaveable { mutableStateOf(false) }
+    val choices = listOf(
+        "ALL" to "All Music", "LOCAL" to "Local", "SD_CARD" to "SD Card",
+        "NAS" to "NAS", "NETWORK_SHARE" to "Share",
+    ) + roots.map { it.id to it.displayName }
+    val label = choices.firstOrNull { it.first == sourceFilter }?.second ?: "Sources"
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        search()
+        DeckKey("$label ▾", Modifier.weight(1f)) { picking = true }
+        if (page.hasMore) DeckKey("More", Modifier.width(64.dp), action = onLoadMore)
+    }
+    if (picking) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { picking = false }) {
+            Column(Modifier.fillMaxWidth().background(CrateBg, RoundedCornerShape(12.dp))
+                .padding(12.dp).verticalScroll(rememberScrollState())) {
+                for ((id, name) in choices) {
+                    DeckKey(name, Modifier.fillMaxWidth(), sourceFilter == id) { picking = false; onSelect(id) }
+                }
+                DeckKey("Network", Modifier.fillMaxWidth()) { picking = false; onOpenNetwork() }
+                DeckKey("Close", Modifier.fillMaxWidth()) { picking = false }
             }
         }
     }
@@ -1953,9 +1988,8 @@ private fun AlbumDetailView(
     val shownCover = if (showBack && resolved.backDetail != null) resolved.backDetail
     else resolved.frontDetail ?: art?.sprite("sleeve-goldenage-1.webp")
 
-    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        // Left jacket column: 500px Front/Back cover + provenance + override controls
-        Column(Modifier.width(172.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    HopMediaSplit(Modifier.fillMaxSize(), album = true, art = {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CratePill("← Albums", active = false, onClick = onBack)
             Box(
                 Modifier.size(164.dp).clip(RoundedCornerShape(6.dp))
@@ -1982,7 +2016,7 @@ private fun AlbumDetailView(
             if (metaLine.isNotBlank()) {
                 BasicText(metaLine, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = CrateCream, fontSize = 9.5.sp))
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (resolved.backDetail != null) {
                     CratePill(stringResource(if (showBack) R.string.hop_art_flip_front else R.string.hop_art_flip_back), active = showBack) {
                         showBack = !showBack
@@ -1990,7 +2024,7 @@ private fun AlbumDetailView(
                 }
                 CratePill(stringResource(R.string.hop_art_pick_override), active = false) { pickOverride.launch("image/*") }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (resolved.isUserOverride) {
                     CratePill(stringResource(R.string.hop_art_reset_override), active = false) {
                         scope.launch { repo.store.clearUserOverride(album.key); repo.onOnlineArtDisabled() }
@@ -2003,8 +2037,9 @@ private fun AlbumDetailView(
                 }
             }
         }
+    }) {
         // Right tracklist column: Album title + source badge + download bar + Side A / Side B
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 BasicText(
                     album.title,
@@ -2305,7 +2340,7 @@ private fun VinylSleeveCard(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(artSize).clickable(onClick = onClick), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(artSize).hopRemoteFocus().clickable(onClick = onClick), contentAlignment = Alignment.CenterStart) {
             // Peeking black vinyl LP disc visible ONLY while the record is sleeved (empty jacket while on platter!)
             if (discImg != null && recordIsInsideSleeve) {
                 Image(
@@ -2343,7 +2378,7 @@ private fun VinylSleeveCard(
         if (mediaStatus != null && onLoadMedia != null && onUnloadMedia != null) {
             HopCoverActionFooter(status = mediaStatus, onLoad = onLoadMedia, onUnload = onUnloadMedia, onExpand = onExpandMedia)
         }
-        Column(Modifier.fillMaxWidth().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth().hopRemoteFocus().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(
                 if (active) "▶ $title" else title,
                 Modifier.fillMaxWidth().hopCaption(),
@@ -2439,7 +2474,7 @@ internal fun TrackRow(
             .clip(RoundedCornerShape(6.dp))
             .background(if (active || selected) CrateCardActive else CrateCard)
             .border(1.dp, if (active || selected) CrateGold else CrateBorder.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
-            .clickable(onClick = onClick)
+            .hopRemoteFocus().clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

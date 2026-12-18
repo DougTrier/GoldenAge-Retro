@@ -502,11 +502,11 @@ private fun FoundationShellSurface(
         val shellHostView = LocalView.current
         SideEffect { typewriter.registerDismissFallback { focusManager.clearFocus() } }
         LaunchedEffect(cinemaOpen) { if (cinemaOpen) focusManager.clearFocus(force = true) }
-        val pageInset = when (page) {
-            Page.BBS -> padding / 3
-            Page.LIBRARY -> (padding / 4).coerceAtMost(6.dp)
-            else -> (padding / 2).coerceAtMost(10.dp)
+        // The safe drawing insets already reserve system bars. Protect reading space on short phones.
+        val compactManual = page == Page.MANUAL && with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.height.toDp() < 430.dp
         }
+        val pageInset = shellPageInset(page, padding)
         Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
         ShellViewports(
@@ -556,12 +556,12 @@ private fun FoundationShellSurface(
                     bottom = if (page == Page.MANUAL) 0.dp else 2.dp,
                     top = 0.dp,
                 ),
-            gap = when (page) { Page.LIBRARY -> gap / 2; Page.BBS -> gap / 3; else -> gap },
+            gap = shellPageGap(page, gap, compactManual),
             least = theme.metric(MetricRole.ACTION).dp,
             key = page,
             wholePageWhenTight = mainWholePageWhenTight(page, router.section),
-            topPadding = if (page == Page.MANUAL) padding / 2 else 0.dp,
-            bottomPadding = if (page == Page.MANUAL) padding else 0.dp,
+            topPadding = if (page == Page.MANUAL && !compactManual) padding / 2 else 0.dp,
+            bottomPadding = if (page == Page.MANUAL && !compactManual) padding else 0.dp,
             header = {
                 val keyboardOpen = rememberKeyboardShown()
                 if (headerKept(page == Page.BBS, keyboardOpen)) {
@@ -770,3 +770,16 @@ private const val NARROW_BRAND = 0.4f
 internal const val NARROW_TAB = 13f / 18f
 private const val SHORT_BRAND = 0.55f
 private val SHORT_WINDOW = 420.dp
+
+private fun shellPageInset(page: Page, padding: Dp): Dp = when (page) {
+    Page.BBS -> padding / 3
+    Page.LIBRARY -> (padding / 4).coerceAtMost(6.dp)
+    else -> (padding / 2).coerceAtMost(10.dp)
+}
+
+private fun shellPageGap(page: Page, gap: Dp, compactManual: Boolean): Dp = when (page) {
+    Page.LIBRARY -> gap / 2
+    Page.BBS -> gap / 3
+    Page.MANUAL -> if (compactManual) minOf(4.dp, gap) else gap
+    else -> gap
+}

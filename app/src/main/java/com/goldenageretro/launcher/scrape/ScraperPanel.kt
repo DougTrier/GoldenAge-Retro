@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.Layout
@@ -268,6 +269,13 @@ private class ScraperPageState(private val login: ScraperLogin, private val scop
 
 @Composable
 internal fun ScraperPage(theme: Theme, login: ScraperLogin, standalone: Boolean = false) {
+    CompositionLocalProvider(com.goldenageretro.launcher.LocalBoundedActionFocus provides true) {
+        ScraperPageContent(theme, login, standalone)
+    }
+}
+
+@Composable
+private fun ScraperPageContent(theme: Theme, login: ScraperLogin, standalone: Boolean) {
     val scope = rememberCoroutineScope()
     var artworkKeysOpen by remember { mutableStateOf(false) }
     val state = remember(login, scope) { ScraperPageState(login, scope) }
@@ -279,7 +287,7 @@ internal fun ScraperPage(theme: Theme, login: ScraperLogin, standalone: Boolean 
     val account: @Composable ColumnScope.(Boolean) -> Unit = { whole ->
         // Keep account recovery actions visible while longer optional source controls scroll.
         val scroll = rememberScrollState()
-        Column(if (whole) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll),
+        Column(if (whole) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth().focusGroup().verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(theme.tight())) {
             ScraperAccountForm(theme, state)
             SourceGenreControls(theme, refreshKey = state.observed, scope = scope)
@@ -313,7 +321,8 @@ internal fun ScraperPage(theme: Theme, login: ScraperLogin, standalone: Boolean 
             .then(if (headingFocused) Modifier.border(theme.metric(MetricRole.OUTLINE).dp, theme.ink(ColorRole.FOCUS),
                 RoundedCornerShape(theme.metric(MetricRole.CORNER).dp)) else Modifier)
             .padding(theme.metric(MetricRole.OUTLINE).dp) else Modifier
-        val left = @Composable { modifier: Modifier ->
+        val left = @Composable { slot: Modifier ->
+            val modifier = slot.testTag("scraper-account-pane")
             if (standalone) {
                 val primary = LocalPrimary.current
                 ScraperEntryPane(theme, modifier, compact, keyboardViewport, heading, headingEntry) {
@@ -412,7 +421,7 @@ private fun ScraperEntryPane(theme: Theme, modifier: Modifier, compact: Boolean,
 @Composable
 private fun ColumnScope.ScraperAccountForm(theme: Theme, state: ScraperPageState) {
         Copy(stringResource(R.string.scraper_message), theme, MetricRole.CAPTION, ColorRole.MUTED)
-        if (!ScreenScraperCredentials.available) Copy(stringResource(R.string.scraper_not_in_build), theme, color = ColorRole.ACCENT)
+        if (!ScreenScraperCredentials.available) ScraperReading(theme, stringResource(R.string.scraper_not_in_build), ColorRole.ACCENT)
         else {
             SignInField(theme, stringResource(R.string.scraper_user), state.user, secret = false) { state.user = it }
             SignInField(theme, stringResource(R.string.scraper_password), state.password, secret = true) { state.password = it }

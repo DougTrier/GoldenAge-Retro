@@ -35,6 +35,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -57,11 +58,14 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun PocketWatchButton(open: () -> Unit) {
+    var watchFocus by remember { mutableStateOf(false) }
     val art = rememberTimeMachineSprite(TimeMachineAssetKeys.POCKET_WATCH)
     if (art == null) CratePill("Watch", false, onClick = open)
     else Image(
         bitmap = art, contentDescription = stringResource(R.string.hop_player_watch),
-        modifier = Modifier.size(48.dp).clickable(role = Role.Button, onClick = open).padding(2.dp),
+        modifier = Modifier.size(48.dp).onFocusChanged { watchFocus = it.isFocused }
+            .then(if (watchFocus) Modifier.border(2.dp, Color(0xFF81F6FF), RoundedCornerShape(8.dp)) else Modifier)
+            .clickable(role = Role.Button, onClick = open).padding(2.dp),
     )
 }
 
@@ -138,9 +142,9 @@ internal fun MusicWatchDialog(selection: WatchSelection, onDismiss: () -> Unit, 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         val shape = RoundedCornerShape(18.dp)
         Column(
-            Modifier.padding(vertical = 18.dp).widthIn(max = 520.dp).fillMaxWidth(0.93f)
+            Modifier.padding(vertical = 10.dp).widthIn(max = 520.dp).fillMaxWidth(0.93f)
                 .background(Color(0xFF19150F), shape).border(1.dp, WatchGold, shape)
-                .verticalScroll(rememberScrollState()).padding(18.dp),
+                .verticalScroll(rememberScrollState()).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

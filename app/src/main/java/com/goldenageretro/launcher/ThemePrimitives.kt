@@ -119,6 +119,17 @@ internal class ElementCorner(private val fraction: Float, private val capDp: Flo
  * IMPLEMENTATION-BASELINE-50). [description] names an icon-only button for screen readers. [modifier] attaches
  * caller-owned focus to this action's actual touch/focus target (baseline257), preserving the default styling.
  */
+// Scroll clips must not cut into an enlarged focus ring. Press feedback remains independent.
+internal val LocalBoundedActionFocus = androidx.compose.runtime.compositionLocalOf { false }
+internal val LocalDenseToolbar = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+@Composable
+internal fun actionLabelInset(theme: Theme, compact: Boolean) = when {
+    !compact -> (theme.metric(MetricRole.GAP) * 1.25f).dp
+    LocalDenseToolbar.current -> 6.dp
+    else -> (theme.metric(MetricRole.GAP) * 0.875f).dp
+}
+
 @Composable
 internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, primary: Boolean = false,
     compact: Boolean = false, description: String? = null, element: ThemeElement? = null,
@@ -128,7 +139,7 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
     val pressed by interactionSource.collectIsPressedAsState()
     val view = LocalView.current
     val context = LocalContext.current
-    val polished = rememberPolishedButtons()
+    val polished = rememberPolishedButtons() && !LocalBoundedActionFocus.current
     // Styled as its element (baseline 1052): a named one such as the Play button, else a primary or plain button.
     val style = theme.element(element ?: if (primary) ThemeElement.PRIMARY_BUTTON else ThemeElement.BUTTON)
     val shape = elementShape(theme, style.round)
@@ -158,7 +169,7 @@ internal fun Action(label: String, theme: Theme, modifier: Modifier = Modifier, 
                     minHeight = drawn ?: if (compact) theme.metric(MetricRole.COMPACT).dp else touch,
                 )
                 .tileFrame(shape, outlineWidth, edgeState, fillState)
-                .padding(horizontal = (theme.metric(MetricRole.GAP) * if (compact) 0.875f else 1.25f).dp),
+                .padding(horizontal = actionLabelInset(theme, compact)),
             contentAlignment = Alignment.Center,
         ) {
             // A filled button's text is its element's text colour, clamped to WCAG 4.5:1 against its surface (DEF-09).

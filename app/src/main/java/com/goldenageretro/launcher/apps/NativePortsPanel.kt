@@ -113,6 +113,7 @@ internal fun NativePortsInlinePane(
                 results.total == 0 -> {
                     NativePortsEmptyCard(
                         theme = theme,
+                        compact = maxHeight < 185.dp,
                         onGetPorts = { showGetPorts = true },
                         onAddApps = { showAddApps = true },
                     )
@@ -226,7 +227,7 @@ private fun NativePortsShelfBar(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Copy(
                     stringResource(R.string.native_ports_title),
@@ -251,6 +252,7 @@ private fun NativePortsShelfBar(
 @Composable
 private fun NativePortsEmptyCard(
     theme: Theme,
+    compact: Boolean,
     onGetPorts: () -> Unit,
     onAddApps: () -> Unit,
 ) {
@@ -258,7 +260,7 @@ private fun NativePortsEmptyCard(
         Modifier
             .fillMaxSize()
             .background(theme.glass(), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
-            .padding(24.dp),
+            .padding(if (compact) 8.dp else 24.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -273,7 +275,7 @@ private fun NativePortsEmptyCard(
                 stringResource(R.string.native_ports_empty_body),
                 theme, MetricRole.CAPTION, ColorRole.MUTED, centred = true, maxLines = 2,
             )
-            FlowRow(
+            if (!compact) FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {

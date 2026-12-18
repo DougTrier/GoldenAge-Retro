@@ -245,6 +245,7 @@ internal fun LibraryPlatformPanel(
     actions: LibraryPlatformPanelActions,
     modifier: Modifier,
     sheet: Boolean = false,
+    dismissSheet: () -> Unit = {},
     expandFocusRequester: FocusRequester? = null,
 ) {
     val epoch = data.pickerEpoch
@@ -278,8 +279,16 @@ internal fun LibraryPlatformPanel(
     val inlineShelfActive = data.nativePortsSelected || data.pcSteamSelected
     val openNativePorts = actions.onOpenNativePorts ?: LocalOpenNativePorts.current
     val openHopTrack = com.goldenageretro.launcher.hop.LocalOpenHopForTrack.current
-    val openTheHop: (() -> Unit)? = openHopTrack?.let { fn -> { fn(null) } }
-    val allRows = buildSidebarRows(theme, data, actions, openNativePorts, openTheHop)
+    val openTheHop: (() -> Unit)? = openHopTrack?.let { fn -> { dismissSheet(); fn(null) } }
+    fun destination(open: (() -> Unit)?): (() -> Unit)? = open?.let { action -> { dismissSheet(); action() } }
+    val sheetActions = if (sheet) actions.copy(
+        onRandomGame = destination(actions.onRandomGame),
+        onDiscover = destination(actions.onDiscover),
+        onCollections = destination(actions.onCollections),
+        onAndroidGames = destination(actions.onAndroidGames),
+        onDeviceSetup = destination(actions.onDeviceSetup),
+    ) else actions
+    val allRows = buildSidebarRows(theme, data, sheetActions, openNativePorts, openTheHop)
     val baseArranged = PlatformArrangement.arrange(allRows, { it.arrangeKey }, data.arrangement)
     // Ensure newly added "The Hop" sidebar entry is immediately visible under Library even on devices with a
     // pre-existing saved platform order (until the user explicitly reorders or hides `SidebarMenuKeys.THE_HOP`).
@@ -318,7 +327,7 @@ internal fun LibraryPlatformPanel(
         ) {
             item(key = ROW_PLACES) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    LibraryPanels(theme) { label, onClick -> EntryRow(label, null, false, label, onClick = onClick) }
+                    LibraryPanels(theme) { label, onClick -> EntryRow(label, null, false, label) { dismissSheet(); onClick() } }
                 }
             }
             items(arranged.shown, key = { it.listKey }) { row ->

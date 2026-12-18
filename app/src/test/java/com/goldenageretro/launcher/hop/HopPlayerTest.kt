@@ -23,6 +23,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HopPlayerTest {
+    @Test fun phoneAndTvTransportFollowsTheCurrentViewport() {
+        val phone = HopConsoleLayout(portrait = true, stackTransport = true)
+        val wide = HopConsoleLayout(portrait = false, stackTransport = false)
+        val short = HopConsoleLayout(portrait = false, stackTransport = true)
+        for (scale in listOf(1f, 1.3f, 1.5f, 2f)) {
+            assertEquals(phone, hopConsoleLayout(360f, 780f, scale))
+            assertEquals(phone, hopConsoleLayout(320f, 568f, scale))
+            assertEquals(short, hopConsoleLayout(568f, 320f, scale))
+            assertEquals(phone, hopConsoleLayout(720f, 1200f, scale))
+        }
+        assertEquals(wide, hopConsoleLayout(780f, 360f, 1f))
+        assertEquals(wide, hopConsoleLayout(960f, 540f, 1f))
+        assertEquals(short, hopConsoleLayout(780f, 360f, 1.3f))
+        assertEquals(phone, hopConsoleLayout(360f, 780f, 1f))
+    }
+
     @Test fun discIdMatchesPublishedMusicBrainzExample() {
         val offsets = listOf(150, 15363, 32314, 46592, 63414, 80489, 95462)
         val id = HopDiscLayout.discId(offsets.zipWithNext { a, b -> b - a })

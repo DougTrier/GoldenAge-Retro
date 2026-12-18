@@ -405,6 +405,24 @@ Reuses GoldenAge Retro's proven SMB 3.1.1 security boundary and **Project Warp S
 - **Astra Independent Audit Remediations (`R01`–`R09`, Build `42` / `1.34.0.0`):** Incremented source identity to `1.34.0.0` / `versionCode = 42` preserving strict `UpdateAdmission` (`R01`); aligned in-app & Privacy disclosures and kept one-off **Scrape Art** / **Find Art** from mutating an opted-out online-art preference (`R02`); replaced filename-only offline matching with verified byte-size + SHA-256 content identity, collision disambiguation, and unique nonce-owned staging documents (`R03`); added `completed_gen` checkpoint certification so interrupted scans never carry forward unpruned rows (`R04`); wired immediate cancellable stream closure, per-lane `HopMultiLaneCanceller`, sidecar `CancellationException` propagation, and honest `Cancelling → Cancelled/CleanupFailed` terminal status (`R05`); surfaced explicit `Partial` folder-budget outcomes preserving last-complete scan metadata (`R06`); added aligned focusable Compose semantics & mechanical interlocks for drawn CD/Cassette controls (`R07`, `INV-HOP-A11Y-001`); hardened shared SMB Vault `Forget` to fail closed on unreadable Hop profile stores under `writeMutex` (`R08`); fixed Local Hub server-only save messaging (`rootId == null`) and added player-facing `manual.the_hop` offline manual guidance (`R09`); and extended `generate_invariants_index.py` to index all named `INV-HOP-*` invariants in `docs/INVARIANTS.md`.
 - **Explicitly Excluded from Current Qualification Pass:** Physical NAS reboot/disruption testing, 30-minute continuous thermal/battery soak testing, exhaustive 1 TB full-collection stress benchmarking, and physical testing outside the approved three-device matrix.
 
+## Single-screen checks
+
+Use a phone viewport of 360 × 780 dp, rotate to 780 × 360 dp, then rotate back.
+Repeat with enlarged text. On a TV use only the remote arrows, OK and Back.
+
+- Open The Hop from the platform picker. Rotating the player must leave the picker closed.
+- Load an album with multiple tracks. Check Previous, Play or Pause, Stop and Next
+  without opening a menu. In portrait, check the meters below the player.
+- Open Controls and switch between Vinyl, CD and Tape. Try Overhead, Close-up, Needle view
+  and Speed & FX. Check that closing the panel restores remote focus.
+- Open a shelf and use View to switch between cases, albums and tracks.
+  Change the source, inspect a case and select a track without activating the player behind the shelf.
+- Check both sides of the cassette, the CD label and data side, and the sleeve with the record drawn out.
+- In Network, verify Test, Browse, Save and Back on the empty server form.
+  On a TV without a working folder picker, verify the Network music fallback.
+- Search by title, open the Pocket Watch, read another page, return to The Hop
+  and check that the floating player survives rotation after leaving for Games.
+
 ## Turntable release qualification
 
 The behavioral gate requires passing tests for pitch placement, touch targets, draw order,

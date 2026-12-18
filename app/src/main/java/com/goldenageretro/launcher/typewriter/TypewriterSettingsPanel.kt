@@ -79,16 +79,15 @@ internal fun TypewriterSettingsPanel(
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Copy("Mechanical Typewriter Keyboard", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1)
+                Copy("Typewriter keyboard", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700)
                 Copy(
-                    "Application-native vintage mechanical typewriter with instant Android system keyboard fallback.",
+                    "Switch between The Typewriter and your Android keyboard.",
                     theme,
                     MetricRole.CAPTION,
                     ColorRole.MUTED,
-                    maxLines = 2,
                 )
             }
             Action("Back", theme, compact = true, action = onBack)

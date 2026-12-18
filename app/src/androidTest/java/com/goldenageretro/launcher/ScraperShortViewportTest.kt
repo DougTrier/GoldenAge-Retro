@@ -381,11 +381,13 @@ class ScraperShortViewportTest {
         return nodes.single().full()
     }
 
-    /** The account pane: the parent of its "ScreenScraper" title (the pane's own column). */
+    /** The actual account pane. The title has its own text layout wrapper. */
     private fun accountPane(): SemanticsNode {
         val title = ui.onAllNodesWithText(text(R.string.scraper_title), useUnmergedTree = true).fetchSemanticsNodes()
         assertEquals("one account pane title", 1, title.size)
-        return checkNotNull(title.single().parent) { "the pane title has a parent" }
+        val pane = ui.onNodeWithTag("scraper-account-pane", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("the account pane contains its heading", generateSequence(title.single()) { it.parent }.any { it.id == pane.id })
+        return pane
     }
 
     /** Focused, whole inside the account pane and viewport, and clipped by no ancestor; its label fits. */

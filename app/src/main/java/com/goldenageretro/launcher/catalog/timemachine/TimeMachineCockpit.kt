@@ -899,10 +899,12 @@ private fun TimeMachineDialogBody(
                 val isPortrait = maxHeight > maxWidth
                 // Preserve canopy.webp's native 695:347 (~2:1) aspect ratio + room for status bar banner
                 val portraitCanopyH = (maxWidth * (347f / 695f) + 46.dp).coerceIn(210.dp, 270.dp)
+                // Reserve the entire control bank on short phones, including the bottom row.
+                val canopy = (maxHeight - 286.dp).coerceIn(48.dp, maxOf(48.dp, maxHeight * 0.32f))
                 Column(Modifier.fillMaxSize()) {
                     Box(
                         if (isPortrait) Modifier.fillMaxWidth().height(portraitCanopyH)
-                        else Modifier.fillMaxWidth().weight(0.32f),
+                        else Modifier.fillMaxWidth().height(canopy),
                     ) {
                         TimeMachineWindshield(
                             ctrl.session, 0f, ctrl.clockSec, reducedMotion, cfg.reducedFlashing, null, null,
@@ -915,7 +917,7 @@ private fun TimeMachineDialogBody(
                         reducedMotion,
                         compact = !isPortrait,
                         onClose = onClose,
-                        modifier = Modifier.fillMaxWidth().weight(if (isPortrait) 1f else 0.68f),
+                        modifier = Modifier.fillMaxWidth().weight(1f),
                     )
                 }
             }
@@ -1871,7 +1873,9 @@ private fun TimeMachineSettingsOverlay(
     val context = LocalContext.current.applicationContext
     Column(Modifier.fillMaxSize().background(Color(0xFF14100C)).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Copy("Time Machine Settings", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 1)
+            Box(Modifier.weight(1f).padding(end = 8.dp)) {
+                Copy("Time Machine Settings", theme, MetricRole.HEAD, ColorRole.ACCENT, weight = 700, maxLines = 2)
+            }
             Action("Back", theme, compact = true, action = onBack)
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

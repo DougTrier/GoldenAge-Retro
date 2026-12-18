@@ -292,6 +292,7 @@ internal fun PcSteamInlinePane(
             onSetup = { status = ""; showSetup = true },
         )
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val shortView = maxHeight < 185.dp
             val cardHeight = if (narrow) NARROW_CARD else maxHeight
             val cols = libraryListCardColumns(narrow, maxWidth.value, railCollapsed)
             when {
@@ -302,7 +303,7 @@ internal fun PcSteamInlinePane(
                 results.total == 0 -> Box(
                     Modifier.fillMaxSize()
                         .background(theme.glass(), RoundedCornerShape(theme.metric(MetricRole.CORNER).dp))
-                        .padding(24.dp),
+                        .padding(if (shortView) 8.dp else 24.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -314,7 +315,7 @@ internal fun PcSteamInlinePane(
                             stringResource(R.string.pc_steam_empty_body),
                             theme, MetricRole.CAPTION, ColorRole.MUTED, centred = true, maxLines = 2,
                         )
-                        Action(
+                        if (!shortView) Action(
                             stringResource(R.string.action_pair_pc_shortcuts),
                             theme, primary = true, compact = true, action = { showSetup = true },
                         )
@@ -404,7 +405,7 @@ private fun PcSteamShelfBar(
         verticalArrangement = Arrangement.spacedBy(6.dp),
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Copy(stringResource(R.string.shortcuts_title), theme, MetricRole.BODY, ColorRole.ACCENT, weight = 700, maxLines = 1)
                 if (count != null) ManualGlassBadge(theme, "$count READY", accent = count > 0)

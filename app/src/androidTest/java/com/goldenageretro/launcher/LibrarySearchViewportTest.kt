@@ -37,6 +37,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import android.view.KeyEvent
+import android.view.inspector.WindowInspector
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -64,6 +65,8 @@ class LibrarySearchViewportTest {
     private val theme = ThemeResolver.bundled().resolve(emptyMap()).theme
     private var fixture: GenreEditorFixture? = null
     private val field = hasContentDescription("search")
+    // The artwork and fallback buttons both expose this name and the same button role.
+    private val clear = hasContentDescription("Clear") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
 
     @After fun detach() {
         ui.runOnUiThread { ui.activity.setContent { } }
@@ -130,7 +133,7 @@ class LibrarySearchViewportTest {
         assertTrue("the retained count belongs below the left list, outside the artwork viewport",
             count.right <= grid.left && count.bottom <= grid.bottom && count.top >= grid.top)
         for (label in listOf("Clear")) {
-            assertTrue("$label remains wholly visible without shrinking or hiding it", ui.onAllNodes(hasText(label)).fetchSemanticsNodes().any {
+            assertTrue("$label remains wholly visible without shrinking or hiding it", ui.onAllNodes(clear).fetchSemanticsNodes().any {
                 val bounds = it.boundsInRoot
                 bounds.width > 0f && bounds.height > 0f && bounds.left >= window.left && bounds.right <= window.right &&
                     bounds.top >= window.top && bounds.bottom <= window.bottom
@@ -172,10 +175,19 @@ class LibrarySearchViewportTest {
         search()
         ui.onAllNodes(hasContentDescription("Open ", substring = true)).onFirst().performTouchInput { longClick() }
         ui.waitUntil(30_000) { ui.onAllNodes(hasText("☐ Select")).fetchSemanticsNodes().size == 1 }
+        // Compose exposes the dialog before Android hands it input. Owned actions reject
+        // clicks during either window transition, so wait for the receiver before each click.
+        ui.waitUntil(30_000) {
+            ui.runOnUiThread {
+                val page = ui.activity.window.decorView
+                WindowInspector.getGlobalWindowViews().any { it !== page && it.isShown && it.hasWindowFocus() }
+            }
+        }
         ui.onNode(hasText("☐ Select")).performClick()
         ui.waitUntil(30_000) { ui.onAllNodes(hasText("Done")).fetchSemanticsNodes().size == 1 }
         assertEquals("selection keeps the current query", "Harbor", ui.onNode(field, useUnmergedTree = true)
             .fetchSemanticsNode().config.getOrNull(SemanticsProperties.EditableText)?.text)
+        ui.waitUntil(30_000) { ui.runOnUiThread { ui.activity.hasWindowFocus() } }
         ui.onNode(hasText("Done")).performClick()
         ui.waitUntil(30_000) { ui.onAllNodes(hasText("Done")).fetchSemanticsNodes().isEmpty() }
         assertArtworkViewport()
@@ -190,7 +202,8 @@ class LibrarySearchViewportTest {
             .getOrNull(SemanticsProperties.EditableText)?.text
         val chrome = LibraryChromeHarness(ui)
         chrome.keyboardMode()
-        val favorites = hasText(ui.activity.getString(R.string.browser_favorites_row)) and
+        val name = ui.activity.getString(R.string.browser_favorites_row)
+        val favorites = (hasText(name) or hasContentDescription(name, substring = true)) and
             SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         ui.onNode(favorites).performSemanticsAction(SemanticsActions.RequestFocus) { request ->
             assertTrue("Favorites grants controller focus", request())
@@ -209,7 +222,7 @@ class LibrarySearchViewportTest {
 
     @Test fun clearSearchReturnsToGamesWithoutAddingScopeControls() {
         search()
-        ui.onNode(hasText("Clear")).performClick()
+        ui.onNode(clear).performClick()
         ui.waitUntil(30_000) {
             ui.onNode(field, useUnmergedTree = true).fetchSemanticsNode().config
                 .getOrNull(SemanticsProperties.EditableText)?.text.orEmpty().isEmpty()

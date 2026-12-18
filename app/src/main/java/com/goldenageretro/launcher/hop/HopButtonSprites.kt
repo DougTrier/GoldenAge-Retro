@@ -159,7 +159,7 @@ internal fun HopBrassButton(
             sizeMod
                 .clip(shape)
                 .then(if (active) Modifier.border(2.dp, Color(0xFFFFDE7A), shape) else Modifier)
-                .clickable(onClick = onClick),
+                .hopRemoteFocus().clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Image(
@@ -179,7 +179,7 @@ internal fun HopBrassButton(
             .height(height)
             .clip(shape)
             .then(if (active) Modifier.border(1.5.dp, Color(0xFFFFDE7A), shape) else Modifier)
-            .clickable(onClick = onClick),
+            .hopRemoteFocus().clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         if (blankBmp != null) {

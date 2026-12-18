@@ -306,7 +306,7 @@ internal fun OwnedAction(
                 )
                 .then(if (primary) Modifier.background(edge, shape) else Modifier)
                 .border(theme.metric(MetricRole.OUTLINE).dp, edge, shape)
-                .padding(horizontal = (theme.metric(MetricRole.GAP) * if (compact) 0.875f else 1.25f).dp),
+                .padding(horizontal = actionLabelInset(theme, compact)),
             contentAlignment = Alignment.Center,
         ) {
             Copy(

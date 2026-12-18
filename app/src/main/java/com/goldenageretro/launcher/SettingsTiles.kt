@@ -498,8 +498,9 @@ private fun SettingsTile(theme: Theme, tile: Tile, modifier: Modifier, first: Bo
         verticalArrangement = if (tile.state != null) LastAtBottom(theme.tight()) else Arrangement.spacedBy(theme.tight()),
     ) {
         // Concept R001's tile type: title 20, line 15, state 16 at the default theme, scaled from theme roles.
-        val titleScale = if (tile.title.length >= 16 && !tile.title.contains(' ')) 1f else TILE_TITLE
-        if (!largeText) {
+        val longWord = tile.title.split(' ').any { it.length >= 14 }
+        val titleScale = if (longWord) 1f else TILE_TITLE
+        if (!largeText && !longWord) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val iconEdgeState = rememberAnimatedColor(
@@ -578,6 +579,6 @@ private const val TILE_STATE = 16f / 15f
 private val FOUR_ACROSS = 760.dp
 
 /**
- * Two tiles need at least 240dp of pane width at normal text scale; below it, keep each tile readable in one column.
+ * Allow room for an icon and an unbroken service name before adding a second column.
  */
-private val TWO_ACROSS = 240.dp
+private val TWO_ACROSS = 400.dp

@@ -157,7 +157,11 @@ internal fun AboutCard1235(theme: Theme, onClose: () -> Unit,
                             scale = if (twoColumns) WIDE_BRAND else NARROW_BRAND)
                         Copy(stringResource(R.string.about1235_by), theme, MetricRole.BODY)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                        verticalArrangement = Arrangement.spacedBy(rowGap),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
                         VersionPill(theme)
                         Action(stringResource(R.string.about1235_close), theme, compact = true) { onClose() }
                     }

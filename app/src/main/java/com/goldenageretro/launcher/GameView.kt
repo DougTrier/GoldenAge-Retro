@@ -579,7 +579,9 @@ private fun GameDetailsResponsiveLayout(
             }
         } else {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                mediaColumn(Modifier.weight(ART_SHARE), true)
+                // A stacked Play footer takes the space needed by the Pocket Watch on short phones.
+                val share = if (this@BoxWithConstraints.maxHeight < 400.dp && this@BoxWithConstraints.maxWidth >= 600.dp) 1f else ART_SHARE
+                mediaColumn(Modifier.weight(share), true)
                 GameDetailsRightColumn(
                     theme = theme, title = title, system = system, subtitle = subtitle, game = game, media = media,
                     controlsVisible = controlsVisible, modifier = Modifier.weight(1f),

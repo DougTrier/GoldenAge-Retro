@@ -394,10 +394,11 @@ private fun HopInspectControls(
         maxLines = 1,
         style = TextStyle(color = BinGold, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif),
     )
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         CratePill(if (showingBack) "Flip to Front" else "Flip to Back", active = showingBack) {
             controller.toggleFlipBack()

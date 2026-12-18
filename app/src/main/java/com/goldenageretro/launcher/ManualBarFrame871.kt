@@ -9,7 +9,10 @@
 
 package com.goldenageretro.launcher
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -39,7 +43,11 @@ internal fun ManualToolbar871(theme: Theme, state: ManualWorkspaceState, view: M
     compactExtras: @Composable () -> Unit = {}, direct: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val density = LocalDensity.current
-        if (usesDirectManualToolbar(theme, maxWidth, density.fontScale)) {
+        val short = with(density) {
+            val window = LocalWindowInfo.current.containerSize
+            window.width.toDp() >= INLINE_BOOK_WIDTH && window.height.toDp() < 430.dp
+        }
+        if (!short && usesDirectManualToolbar(theme, maxWidth, density.fontScale)) {
             direct()
             return@BoxWithConstraints
         }
@@ -54,7 +62,7 @@ internal fun ManualToolbar871(theme: Theme, state: ManualWorkspaceState, view: M
         fun owned(token: Any, action: () -> Unit) {
             if (token === current && host.hasWindowFocus()) action()
         }
-        ManualCompactNavigation871(theme, frame, ::owned, compactExtras) { opening = ManualOpening871(frame) }
+        ManualCompactNavigation871(theme, frame, ::owned, compactExtras, short) { opening = ManualOpening871(frame) }
         opening?.let { shown ->
             ManualBarMenu871(theme, shown, current, { opening === shown }, { opening = null })
         }
@@ -63,34 +71,51 @@ internal fun ManualToolbar871(theme: Theme, state: ManualWorkspaceState, view: M
 
 @Composable
 private fun ManualCompactNavigation871(theme: Theme, frame: ManualBarFrame871,
-    owned: (Any, () -> Unit) -> Unit, extras: @Composable () -> Unit, more: () -> Unit) {
+    owned: (Any, () -> Unit) -> Unit, extras: @Composable () -> Unit, short: Boolean, more: () -> Unit) {
     val state = frame.state
     val view = frame.follow
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight()),
-            verticalArrangement = Arrangement.spacedBy(theme.tight())) {
-            OwnedAction(stringResource(R.string.workspace_switch_pane), theme, frame, compact = true) {
-                owned(it) { state.switchPane() }
-            }
-            ManualSettingLinks.section(state.openTopic)?.takeIf { frame.showTopicActions }?.let { section ->
-                OwnedAction(stringResource(R.string.workspace_go_to, stringResource(ManualSettingLinks.label(section))),
-                    theme, frame, modifier = Modifier.primaryFocus(LocalPrimary.current),
-                    primary = true, compact = true) {
-                    owned(it) { state.goTo(section) }
-                }
-            }
-            if (frame.showTopicActions && state.fromGoTo && state.active == WorkspacePane.SETTINGS) {
-                OwnedAction(stringResource(R.string.workspace_return), theme, frame, compact = true) {
-                    owned(it) { state.returnToInstructions() }
-                }
-            }
-            extras()
-            val label = if (view.loaded) stringResource(R.string.workspace871_more,
-                stringResource(if (view.desired) R.string.panels_on else R.string.panels_off))
-                else stringResource(R.string.workspace871_more_loading)
-            OwnedAction(label, theme, frame, compact = true) {
-                owned(it, more)
+    val navigation: @Composable () -> Unit = {
+        OwnedAction(stringResource(R.string.workspace_switch_pane), theme, frame, compact = true) {
+            owned(it) { state.switchPane() }
+        }
+        ManualSettingLinks.section(state.openTopic)?.takeIf { frame.showTopicActions }?.let { section ->
+            OwnedAction(stringResource(R.string.workspace_go_to, stringResource(ManualSettingLinks.label(section))),
+                theme, frame, modifier = Modifier.primaryFocus(LocalPrimary.current),
+                primary = true, compact = true) {
+                owned(it) { state.goTo(section) }
             }
         }
+        if (frame.showTopicActions && state.fromGoTo && state.active == WorkspacePane.SETTINGS) {
+            OwnedAction(stringResource(R.string.workspace_return), theme, frame, compact = true) {
+                owned(it) { state.returnToInstructions() }
+            }
+        }
+        extras()
+    }
+    val overflow: @Composable () -> Unit = {
+        val label = if (view.loaded) stringResource(R.string.workspace871_more,
+            stringResource(if (view.desired) R.string.panels_on else R.string.panels_off))
+            else stringResource(R.string.workspace871_more_loading)
+        OwnedAction(label, theme, frame, compact = true) {
+            owned(it, more)
+        }
+    }
+    if (short) {
+        // Do not let a second line of navigation displace the heading below the reader.
+        androidx.compose.runtime.CompositionLocalProvider(LocalDenseToolbar provides true) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    navigation()
+                }
+                overflow()
+            }
+        }
+    } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight()), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+            navigation()
+            overflow()
+        }
+    }
 }
 
 internal fun usesDirectManualToolbar(theme: Theme, width: Dp, fontScale: Float): Boolean =
