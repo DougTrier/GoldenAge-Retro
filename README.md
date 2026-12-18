@@ -7,7 +7,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/DougTrier/GoldenAge-Retro)](https://github.com/DougTrier/GoldenAge-Retro/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [Emulators & Devices](#emulators--devices) · [Release Notes](docs/releases/v1.34.1.4.md) · [Website](https://dougtrier.github.io/GoldenAge-Retro-Website/) · [Get Help](SUPPORT.md)
+[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [Emulators & Devices](#emulators--devices) · [Release Notes](docs/releases/v1.34.1.5.md) · [Website](https://dougtrier.github.io/GoldenAge-Retro-Website/) · [Get Help](SUPPORT.md)
 
 </div>
 
@@ -19,7 +19,7 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 
 ## Install
 
-**Published download: Version 1.34.1.4 · build 48** · Android 11 or later (API 30+) · Signed APK (`38.5 MiB`)
+**Published download: Version 1.34.1.5 · build 49** · Android 11 or later (API 30+) · Signed APK (`38.7 MiB`)
 
 **Current source: Version 1.34.1.5 · build 49.** See the [build 49 source notes](docs/releases/build49.md) for phone layouts, TV remote controls and search improvements.
 
@@ -35,17 +35,17 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 <details>
 <summary><strong>Verify the download SHA-256 or update an existing installation</strong></summary>
 
-Compare the signed APK against the published [SHA-256 checksum][checksum] for **1.34.1.4 (build 48)**:
+Compare the signed APK against the published [SHA-256 checksum][checksum] for **1.34.1.5 (build 49)**:
 
 ```text
-7d626654cef234ccee76136bb26a45063229c28a55599112bbbb3fe5c1b2175b
+169af72209061b1a32a87e4d45041c11d91dceabd46ce44f53c353b88ab44271
 ```
 
 | Platform | Verification command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.34.1.4-build48.apk` |
-| macOS | `shasum -a 256 GoldenAge-Retro-1.34.1.4-build48.apk` |
-| Linux | `sha256sum GoldenAge-Retro-1.34.1.4-build48.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.34.1.5-build49.apk` |
+| macOS | `shasum -a 256 GoldenAge-Retro-1.34.1.5-build49.apk` |
+| Linux | `sha256sum GoldenAge-Retro-1.34.1.5-build49.apk` |
 
 **Updating:** Install the signed APK directly over your existing version to preserve your library, settings, collections, and themes. With update notices enabled, GoldenAge checks for new signed releases on launch and hourly while active — downloads and installs always require your confirmation (**Settings › Updates**).
 
@@ -149,6 +149,6 @@ Copyright © 2026 Doug Trier.
 - **Private BBS modules (`bbs/`):** [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt)
 - **Bundled fonts & attributions:** SIL Open Font License and third-party attributions listed in [NOTICE](NOTICE)
 
-[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.1.4%2B48/GoldenAge-Retro-1.34.1.4-build48.apk
-[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.1.4%2B48/GoldenAge-Retro-1.34.1.4-build48.apk.sha256
-[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.34.1.4%2B48
+[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.1.5%2B49/GoldenAge-Retro-1.34.1.5-build49.apk
+[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.1.5%2B49/GoldenAge-Retro-1.34.1.5-build49.apk.sha256
+[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.34.1.5%2B49

@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.34.1.4 · build 48**. The [release notes](docs/releases/v1.34.1.4.md) identify the signed APK, checksum and release checks.
+**Published download: Version 1.34.1.5 · build 49**. The [release notes](docs/releases/v1.34.1.5.md) identify the signed APK, checksum and release checks.
 
 **Current source: Version 1.34.1.5 · build 49.** See the [build 49 source notes](docs/releases/build49.md) for phone layouts, TV remote controls and search improvements.
 
