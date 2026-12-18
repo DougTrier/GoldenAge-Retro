@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.34.1.4 · build 48**. The [release notes](docs/releases/v1.34.1.4.md) identify the signed APK, checksum and release checks.
 
-**Current source: Version 1.34.1.4 · build 48.** See the [build 48 source notes](docs/releases/build48.md) for the turntable mounting and record loading fixes.
+**Current source: Version 1.34.1.5 · build 49.** See the [build 49 source notes](docs/releases/build49.md) for phone layouts, TV remote controls and search improvements.
 
 ## Explore the features
 
