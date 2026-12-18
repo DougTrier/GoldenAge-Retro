@@ -416,6 +416,8 @@ On both a dual-screen and a single-screen handheld, open Close-up, flip the reco
 then Stop. Check that the bearing sits inside the circular recess with no exposed gap below it. Verify that it stays fixed, the cartridge clears the platter when parked,
 the needle stays in frame and the pitch and transport controls remain accessible in Overhead.
 Check that the rim clears the lamp before, during and after playback.
+In Close-up, load and unload an LP and a single. Check the full path in both directions.
+The rim must clear the bearing and the disc must settle without a jump in perspective.
 At the start of each side, check that the needle drops between the lip and first groove.
 Select a later track and verify it goes straight to its own band. Check manual cue and resume separately.
 Check Needle with the arm raised and lowered. The reflected cartridge must end at the vinyl edge.

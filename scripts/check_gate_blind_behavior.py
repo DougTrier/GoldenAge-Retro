@@ -51,6 +51,8 @@ TURNTABLE_REPLAYS = {
     "com.goldenageretro.launcher.hop.HopArtworkAbuseTest": (
         "closeUpLampClearsThePlatterAndStaysWithinTheDeck",
         "closeUpBearingSeatsInTheSocketAndReceivesCueTaps",
+        "closeUpRecordClearsBearingAndSpindleThroughLoadAndUnload",
+        "closeUpLoadingDoesNotDoubleLightPressedVinyl",
         "projectedDiamondLandsBetweenTheOuterGrooveAndTheLip",
         "vinylLabelsRequireCorrectSideEditionAndMedium",
         "closeUpArmParksLevelAndTravelsContinuouslyOnBothFormats",

@@ -484,6 +484,69 @@ class HopArtworkAbuseTest {
     }
 
     @Test
+    fun closeUpLoadingDoesNotDoubleLightPressedVinyl() {
+        val stage = HopLowAngleStage
+        var previous = 0f
+        for (step in 0..1000) {
+            val contact = stage.slideContact(step / 1000f)
+            if (step <= 940) assertEquals(0f, contact, 0.00001f)
+            assertTrue("Fade in without a jump", contact >= previous && contact - previous <= 0.026f)
+            previous = contact
+        }
+        assertEquals(1f, previous, 0.00001f)
+        for (rings in listOf(false, true)) {
+            assertFalse(stage.needsExtraGloss(single = false, sliding = true, hasRingArt = rings))
+            assertTrue(stage.needsExtraGloss(single = true, sliding = true, hasRingArt = rings))
+            assertEquals(!rings, stage.needsExtraGloss(single = false, sliding = false, hasRingArt = rings))
+        }
+    }
+
+    @Test
+    fun closeUpRecordClearsBearingAndSpindleThroughLoadAndUnload() {
+        val stage = HopLowAngleStage
+        val socket = stage.gimbalBounds(267, 223, 1f, 0f, 0f)
+        val bearingX = socket.left + socket.width * 0.5f
+        val bearingY = socket.top + socket.height * (166f / 223f)
+        // Include a margin outside the actual 173 x 74 flange radii. A crossing in either
+        // direction previously hid the right edge under the bearing for part of the slide.
+        for (radius in listOf(755f, 446f)) {
+            val r = radius / 755f * 0.992f
+            val rim = List(360) {
+                val a = Math.toRadians(it.toDouble())
+                androidx.compose.ui.geometry.Offset(r * kotlin.math.cos(a).toFloat(), r * kotlin.math.sin(a).toFloat())
+            }
+            for (step in 0..1000) {
+                val slide = stage.slidePosition(step / 1000f)
+                val centre = stage.projectDiscPoint(0f, 0f, slide)
+                if (step <= 720) {
+                    // Height at the steel pin, including the tilt while crossing it.
+                    val right = stage.projectDiscPoint(r, 0f, slide)
+                    val overPin = centre.y - centre.x * (right.y - centre.y) / (right.x - centre.x)
+                    assertTrue("Clear the spindle before sliding", overPin < -94f)
+                } else {
+                    assertEquals("Lower over the centre hole", 0f, centre.x, 0.001f)
+                }
+                for (point in rim) {
+                    val edge = stage.projectDiscPoint(point.x, point.y, slide)
+                    val x = 354f + edge.x
+                    val y = 466f + edge.y
+                    val dx = (x - bearingX) / 190f
+                    val dy = (y - bearingY) / 80f
+                    if (!(dx * dx + dy * dy > 1f)) {
+                        throw AssertionError("Record radius $radius touches the bearing at step $step ($x, $y)")
+                    }
+                    if (step == 0) assertTrue("Start off the deck", x < 0f)
+                    if (step == 1000) {
+                        val denominator = 1f - 0.151368f * point.y
+                        assertEquals(747f * point.x / denominator, edge.x, 0.001f)
+                        assertEquals(362.45f * point.y / denominator, edge.y, 0.001f)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     fun closeUpArmParksLevelAndTravelsContinuouslyOnBothFormats() {
         val blend = HopLowAngleStage.restBlend(199f)
         val depth = HopLowAngleStage.armDepth(blend)

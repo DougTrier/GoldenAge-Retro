@@ -249,6 +249,9 @@ class HopPlayerTest {
             "Both seated and animated records must draw the arm in its projected plane.",
         )
         assertEquals(2, closeUp.split("drawPivotedTonearm(scene,").size - 1)
+        val slide = closeUp.substringAfter("fun DrawScope.drawSlidingLoadUnloadRecord(").substringBefore("\n    }")
+        assertTrue("Use the clearance-tested projection when loading or unloading",
+            "withPlatterPerspective(centerPx, discRadius, scale, slide = slidePosition(arrival))" in slide)
         val swing = closeUp.substringAfter("fun DrawScope.drawPivotedTonearm(").substringBefore("\n    }")
         assertTrue("scale(armWidthScale(blend), armHeightScale(blend) * depth" in swing)
         assertTrue("rotate(swingDeg, pivotPx)" in swing && "scale(1f, 1f / depth, pivotPx)" in swing)

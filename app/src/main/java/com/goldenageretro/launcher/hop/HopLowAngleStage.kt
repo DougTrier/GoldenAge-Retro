@@ -131,8 +131,40 @@ internal object HopLowAngleStage {
 
     /** Projects normalized disc coordinate `(u, v)` (`u^2 + v^2 <= 1`) into platter reference offsets `(dx, dy)`. */
     internal fun projectPlatterPoint(u: Float, v: Float): Pair<Float, Float> {
-        val denom = 1f - LP_PERSP_K * v
-        return (LP_PERSP_W_MID * u / denom) to (LP_PERSP_A * v / denom)
+        val point = projectDiscPoint(u, v, Offset.Zero)
+        return point.x to point.y
+    }
+
+    private fun easeSlide(progress: Float): Float {
+        val t = progress.coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    internal fun slideContact(arrival: Float): Float = easeSlide((arrival - 0.94f) / 0.06f)
+
+    // Every sliding LP uses the pressed surface, even when its track breaks are drawn
+    // separately. Adding a second highlight here causes a flash just before it seats.
+    internal fun needsExtraGloss(single: Boolean, sliding: Boolean, hasRingArt: Boolean): Boolean =
+        single || (!sliding && !hasRingArt)
+
+    // The centre clears the spindle before moving sideways. Unload follows the same path in reverse.
+    internal fun slidePosition(arrival: Float): Offset = Offset(
+        -1120f * easeSlide((0.72f - arrival) / 0.72f),
+        -108f * easeSlide((1f - arrival) / 0.28f),
+    )
+
+    // Work in the same perspective as the seated record. Once the leading edge has passed
+    // the spindle, lower the bearing side slightly while the centre hole is still lifted.
+    // The projected rise foreshortens the disc by cos(tilt), and vanishes as it settles.
+    internal fun projectDiscPoint(u: Float, v: Float, slide: Offset): Offset {
+        val denominator = 1f - LP_PERSP_K * v
+        val rise = -slide.y * 0.97f * easeSlide(1f + slide.x / 245f)
+        val sineSquared = rise * rise / (LP_PERSP_W_MID * LP_PERSP_W_MID * (1f - SQUASH_Y * SQUASH_Y))
+        val projectedWidth = LP_PERSP_W_MID * kotlin.math.sqrt(1f - sineSquared)
+        return Offset(
+            slide.x + projectedWidth * u / denominator,
+            slide.y + (LP_PERSP_A * v + rise * u) / denominator,
+        )
     }
     private val StrobeBlue = Color(0xFF2F7BFF)
     private val StrobeBlueCore = Color(0xFFA8D8FF)
@@ -287,7 +319,8 @@ internal object HopLowAngleStage {
         drawProjectedRecord(scene, spindlePx, s)
 
         // 8. Subtle studio contact vignette under the tonearm (only when a record is actually seated on the platter!).
-        val seatedBlend = if (table.record == null || table.arrival < 0.94f) 0f else (1f - computeFlipPose(table.flipProgress).liftNorm).coerceIn(0f, 1f)
+        val seatedBlend = if (table.record == null) 0f else
+            slideContact(table.arrival) * (1f - computeFlipPose(table.flipProgress).liftNorm).coerceIn(0f, 1f)
         if (seatedBlend > 0.02f) {
             drawStudioVinylGloss(scene, spindlePx, s, seatedBlend)
         }
@@ -700,21 +733,27 @@ internal object HopLowAngleStage {
         val discRadius = (if (isSingle) SINGLE_DISC_RX else LP_DISC_RX) * scale
         val labelRadius = discRadius * (table.shape.labelRadius / table.shape.radius)
         val a = alphaScale.coerceIn(0f, 1f)
-        val hasBakedGloss = !isSingle && (table.grooveBand.usesBakedRings || table.grooveBand.hasProportionalBands)
+        val sliding = table.arrival < 1f && table.flipProgress >= 1f
+        val extraGloss = needsExtraGloss(isSingle, sliding, table.grooveBand.usesBakedRings || table.grooveBand.hasProportionalBands)
+        val shadowAlpha = when {
+            extraGloss -> 0.58f
+            sliding -> 0.30f
+            else -> 0.34f
+        }
         withPlatterPerspective(centerPx, discRadius, scale) {
             // Subtle directional shadow depth under the tonearm/headshell (never washes out the glossy grooves!).
             drawCircle(
                 Brush.linearGradient(
                     0.00f to Color.Transparent,
                     0.55f to Color.Black.copy(alpha = 0.06f * a),
-                    1.00f to Color.Black.copy(alpha = if (hasBakedGloss) 0.34f * a else 0.58f * a),
+                    1.00f to Color.Black.copy(alpha = shadowAlpha * a),
                     start = Offset(-discRadius * 0.7f, -discRadius * 0.2f),
                     end = Offset(discRadius * 0.92f, discRadius * 0.62f),
                 ),
                 radius = discRadius * 0.994f,
                 center = Offset.Zero,
             )
-            if (!hasBakedGloss) {
+            if (extraGloss) {
                 val coolDaylight = Color(0xFFF4F8FF)
                 drawCircle(
                     Brush.sweepGradient(
@@ -770,25 +809,21 @@ internal object HopLowAngleStage {
         spindlePx: Offset,
         discRadius: Float,
         scale: Float,
-        yOffsetPx: Float = 0f,
+        slide: Offset = Offset.Zero,
         crossinline block: DrawScope.() -> Unit,
     ) {
         val normR = (discRadius / (LP_DISC_RX * scale)).coerceIn(0.1f, 1.05f) * DISC_FIT
-        val backDenom = 1f + LP_PERSP_K * normR
-        val frontDenom = 1f - LP_PERSP_K * normR
-        val topY = (-LP_PERSP_A * normR / backDenom) * scale
-        val botY = (LP_PERSP_A * normR / frontDenom) * scale
-        val topHalfW = (LP_PERSP_W_MID * normR / backDenom) * scale
-        val botHalfW = (LP_PERSP_W_MID * normR / frontDenom) * scale
-        val cy = spindlePx.y + yOffsetPx
         platterSrcPts[0] = -discRadius; platterSrcPts[1] = -discRadius
         platterSrcPts[2] = discRadius; platterSrcPts[3] = -discRadius
         platterSrcPts[4] = discRadius; platterSrcPts[5] = discRadius
         platterSrcPts[6] = -discRadius; platterSrcPts[7] = discRadius
-        platterDstPts[0] = spindlePx.x - topHalfW; platterDstPts[1] = cy + topY
-        platterDstPts[2] = spindlePx.x + topHalfW; platterDstPts[3] = cy + topY
-        platterDstPts[4] = spindlePx.x + botHalfW; platterDstPts[5] = cy + botY
-        platterDstPts[6] = spindlePx.x - botHalfW; platterDstPts[7] = cy + botY
+        for (i in 0..6 step 2) {
+            val u = if (platterSrcPts[i] < 0f) -normR else normR
+            val v = if (platterSrcPts[i + 1] < 0f) -normR else normR
+            val projected = projectDiscPoint(u, v, slide)
+            platterDstPts[i] = spindlePx.x + projected.x * scale
+            platterDstPts[i + 1] = spindlePx.y + projected.y * scale
+        }
         platterPerspMatrix.reset()
         platterPerspMatrix.setPolyToPoly(platterSrcPts, 0, platterDstPts, 0, 4)
         drawIntoCanvas { c ->
@@ -1013,12 +1048,6 @@ internal object HopLowAngleStage {
         verifiedLabel: ImageBitmap?,
         arrival: Float,
     ) {
-        val liftPhase = (1f - ((arrival - 0.72f) / 0.28f).coerceIn(0f, 1f))
-        val liftEase = liftPhase * liftPhase * (3f - 2f * liftPhase)
-        val slidePhase = (1f - (arrival / 0.72f).coerceIn(0f, 1f))
-        val slideEase = slidePhase * slidePhase * (3f - 2f * slidePhase)
-        val liftPx = liftEase * 108f * scale
-        val shiftX = -slideEase * 980f * scale
         val band = scene.table.grooveBand
         val useProportional = !isSingle && band.hasProportionalBands
         val spriteName = when {
@@ -1027,10 +1056,7 @@ internal object HopLowAngleStage {
             else -> HopSprites.lpSpriteForTrackCount(playing.sideTrackCount)
         }
         val discBmp = if (isSingle) scene.art.sprite(spriteName) else HopVinylSurface.pressed
-        withTransform({
-            translate(centerPx.x + shiftX, centerPx.y - liftPx)
-            scale(scaleX = 1f, scaleY = SQUASH_Y, pivot = Offset.Zero)
-        }) {
+        withPlatterPerspective(centerPx, discRadius, scale, slide = slidePosition(arrival)) {
             drawRecordDiscFace(
                 scene = scene,
                 playing = playing,
