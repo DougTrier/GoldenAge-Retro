@@ -153,7 +153,8 @@ internal fun QuickActionsPanel(theme: Theme, onAction: (QuickAction) -> Unit, on
                         QuickActionTile(
                             entry = entry,
                             theme = theme,
-                            modifier = Modifier.fillMaxWidth().then(if (entry.primary) Modifier.focusRequester(first) else Modifier),
+                            modifier = Modifier.fillMaxWidth()
+                                .then(if (entry.primary) Modifier.focusRequester(first) else Modifier),
                             onClick = { onAction(entry.action) },
                         )
                     }

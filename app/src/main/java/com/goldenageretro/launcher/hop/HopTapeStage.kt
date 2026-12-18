@@ -1388,7 +1388,8 @@ private fun HopTapeCaseShelfCard(
             }
         }
         HopCoverActionFooter(status = status, onLoad = onQuickLoad, onUnload = onQuickUnload, onExpand = onExpand)
-        Column(Modifier.fillMaxWidth().hopRemoteFocus().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth().hopRemoteFocus().clickable(onClick = onClick),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(
                 album.title,
                 maxLines = 1,
@@ -1434,40 +1435,53 @@ private fun HopTapeCaseInspector(
         art = {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 if (showJCard && backJCard != null) {
-                    Box(Modifier.fillMaxWidth(0.95f).aspectRatio(262f / 142f).clip(RoundedCornerShape(6.dp)).border(1.dp, TapeBorder, RoundedCornerShape(6.dp))) {
-                        Image(backJCard, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    Box(Modifier.fillMaxWidth(0.95f).aspectRatio(262f / 142f).clip(RoundedCornerShape(6.dp))
+                        .border(1.dp, TapeBorder, RoundedCornerShape(6.dp))) {
+                        Image(backJCard, contentDescription = null, Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop)
                     }
                 } else if (showJCard && jcard != null) {
                     Box(Modifier.fillMaxWidth(0.95f).aspectRatio(262f / 142f)) {
                         Image(jcard, contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             // Left J-Card front panel with verified cover art
                             Box(Modifier.weight(0.9f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                                 if (cover != null) {
-                                    Image(cover, contentDescription = null, Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)), contentScale = ContentScale.Crop)
+                                    Image(cover, contentDescription = null,
+                                        Modifier.fillMaxSize().clip(RoundedCornerShape(4.dp)),
+                                        contentScale = ContentScale.Crop)
                                 }
                             }
                             // Center & right unfolded cream paper tracklist panels (Side A / Side B)
-                            Column(Modifier.weight(1.1f).fillMaxHeight().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                BasicText("SIDE A", style = TextStyle(color = Color(0xFF3A2918), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold))
+                            Column(Modifier.weight(1.1f).fillMaxHeight().padding(top = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                BasicText("SIDE A", style = TextStyle(color = Color(0xFF3A2918),
+                                    fontSize = 11.sp, fontWeight = FontWeight.ExtraBold))
                                 album.sideA.take(6).forEachIndexed { idx, tr ->
                                     BasicText("${idx + 1}. ${tr.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Color(0xFF261C12), fontSize = 10.sp))
                                 }
                             }
-                            Column(Modifier.weight(1.0f).fillMaxHeight().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                BasicText("SIDE B", style = TextStyle(color = Color(0xFF3A2918), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold))
+                            Column(Modifier.weight(1.0f).fillMaxHeight().padding(top = 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                BasicText("SIDE B", style = TextStyle(color = Color(0xFF3A2918),
+                                    fontSize = 11.sp, fontWeight = FontWeight.ExtraBold))
                                 if (album.sideB.isEmpty()) {
-                                    BasicText("(Single-sided virtual tape)", style = TextStyle(color = Color(0xFF6B5B4B), fontSize = 9.5.sp))
+                                    BasicText("(Single-sided virtual tape)",
+                                        style = TextStyle(color = Color(0xFF6B5B4B), fontSize = 9.5.sp))
                                 } else {
                                     album.sideB.take(6).forEachIndexed { idx, tr ->
-                                        BasicText("${idx + 1}. ${tr.title}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(color = Color(0xFF261C12), fontSize = 10.sp))
+                                        BasicText("${idx + 1}. ${tr.title}", maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            style = TextStyle(color = Color(0xFF261C12), fontSize = 10.sp))
                                     }
                                 }
                             }
                         }
                     }
                 } else if (caseOpen != null) {
-                    Image(caseOpen, contentDescription = null, Modifier.fillMaxHeight(0.9f), contentScale = ContentScale.Fit)
+                    Image(caseOpen, contentDescription = null, Modifier.fillMaxHeight(0.9f),
+                        contentScale = ContentScale.Fit)
                 }
             }
         },

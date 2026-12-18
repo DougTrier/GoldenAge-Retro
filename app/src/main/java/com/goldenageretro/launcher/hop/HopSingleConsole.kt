@@ -147,7 +147,8 @@ private fun Transport(table: HopTurntable, media: HopMediaSession, modifier: Mod
             DeckKey("Choose music", Modifier.weight(1f), action = browse)
         } else {
             DeckKey("Previous", Modifier.weight(1.25f), action = media.onPrevious)
-            DeckKey(if (playing) "Pause" else "Play", Modifier.weight(1f), true, if (playing) media.onPause else media.onPlay)
+            DeckKey(if (playing) "Pause" else "Play", Modifier.weight(1f),
+                true, if (playing) media.onPause else media.onPlay)
             DeckKey("Stop", Modifier.weight(1f), action = media.onStop)
             DeckKey("Next", Modifier.weight(1f), action = media.onNext)
         }
@@ -170,7 +171,8 @@ private fun DeckOptions(
                 .background(Walnut).border(1.dp, Brass, KeyShape).padding(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                BasicText("Controls", Modifier.weight(1f), style = TextStyle(Brass, 21.sp, FontWeight.Bold, fontFamily = FontFamily.Serif))
+                BasicText("Controls", Modifier.weight(1f), style = TextStyle(Brass,
+                    21.sp, FontWeight.Bold, fontFamily = FontFamily.Serif))
                 DeckKey("Close", Modifier.width(82.dp), action = close)
             }
             Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -205,11 +207,17 @@ private fun VinylOptions(table: HopTurntable, press: (HopControl) -> Unit, flip:
     val closeUp = table.settings.lowAngleView
     val is45 = table.platterRpm == Rpm.RPM_45
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        DeckKey("Overhead", Modifier.weight(1f), !closeUp) { table.updateSettings(table.settings.copy(lowAngleView = false)) }
-        DeckKey("Close-up", Modifier.weight(1f), closeUp) { table.updateSettings(table.settings.copy(lowAngleView = true)) }
+        DeckKey("Overhead", Modifier.weight(1f), !closeUp) {
+            table.updateSettings(table.settings.copy(lowAngleView = false))
+        }
+        DeckKey("Close-up", Modifier.weight(1f), closeUp) {
+            table.updateSettings(table.settings.copy(lowAngleView = true))
+        }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        DeckKey(if (table.armMode == ArmMode.DOWN) "Lift arm" else "Lower arm", Modifier.weight(1f)) { press(HopControl.CUE) }
+        DeckKey(if (table.armMode == ArmMode.DOWN) "Lift arm" else "Lower arm", Modifier.weight(1f)) {
+            press(HopControl.CUE)
+        }
         DeckKey("Flip record", Modifier.weight(1f), action = flip)
     }
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -218,7 +226,9 @@ private fun VinylOptions(table: HopTurntable, press: (HopControl) -> Unit, flip:
             table.needleCamera = !closeUp || !table.needleCamera
             if (!closeUp) table.updateSettings(table.settings.copy(lowAngleView = true))
         }
-        DeckKey(if (expanded) "Speed & FX ▴" else "Speed & FX ▾", Modifier.weight(1f), expanded) { expanded = !expanded }
+        DeckKey(if (expanded) "Speed & FX ▴" else "Speed & FX ▾", Modifier.weight(1f), expanded) {
+            expanded = !expanded
+        }
     }
     if (!expanded) return
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -250,12 +260,15 @@ internal fun HopPhoneMeters(art: HopArt, table: HopTurntable, live: () -> VinylS
             record?.info?.coverFor(table.settings.deckMode)?.let {
                 Image(it, null, Modifier.size(64.dp).clip(KeyShape))
             }
-            Column(Modifier.weight(1f).padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
                 val title = record?.info?.title?.ifBlank { record.track.title } ?: "Choose music to get started"
-                BasicText(title, style = TextStyle(Brass, 18.sp, FontWeight.Bold, fontFamily = FontFamily.Serif, textAlign = TextAlign.Center),
+                BasicText(title, style = TextStyle(Brass, 18.sp, FontWeight.Bold,
+                    fontFamily = FontFamily.Serif, textAlign = TextAlign.Center),
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val artist = record?.info?.artist?.ifBlank { record.track.artist.orEmpty() }
-                if (!artist.isNullOrBlank()) BasicText(artist, style = TextStyle(Color(0xFFE9D6B9), 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!artist.isNullOrBlank()) BasicText(artist, style = TextStyle(Color(0xFFE9D6B9),
+                    14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -272,13 +285,17 @@ internal fun HopMediaSplit(
     BoxWithConstraints(modifier) {
         if (maxWidth < 460.dp && maxHeight > maxWidth) {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(if (album) 0.41f else 0.52f).fillMaxWidth(), contentAlignment = Alignment.Center) { art() }
-                Box(Modifier.weight(if (album) 0.59f else 0.48f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) { actions() }
+                Box(Modifier.weight(if (album) 0.41f else 0.52f).fillMaxWidth(),
+                    contentAlignment = Alignment.Center) { art() }
+                Box(Modifier.weight(if (album) 0.59f else 0.48f).fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter) { actions() }
             }
         } else {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.weight(if (album) 0.36f else 0.6f).fillMaxHeight(), contentAlignment = Alignment.Center) { art() }
-                Box(Modifier.weight(if (album) 0.64f else 0.4f).fillMaxHeight(), contentAlignment = Alignment.Center) { actions() }
+                Box(Modifier.weight(if (album) 0.36f else 0.6f).fillMaxHeight(),
+                    contentAlignment = Alignment.Center) { art() }
+                Box(Modifier.weight(if (album) 0.64f else 0.4f).fillMaxHeight(),
+                    contentAlignment = Alignment.Center) { actions() }
             }
         }
     }

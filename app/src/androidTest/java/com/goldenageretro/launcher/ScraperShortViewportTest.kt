@@ -386,7 +386,8 @@ class ScraperShortViewportTest {
         val title = ui.onAllNodesWithText(text(R.string.scraper_title), useUnmergedTree = true).fetchSemanticsNodes()
         assertEquals("one account pane title", 1, title.size)
         val pane = ui.onNodeWithTag("scraper-account-pane", useUnmergedTree = true).fetchSemanticsNode()
-        assertTrue("the account pane contains its heading", generateSequence(title.single()) { it.parent }.any { it.id == pane.id })
+        assertTrue("the account pane contains its heading",
+            generateSequence(title.single()) { it.parent }.any { it.id == pane.id })
         return pane
     }
 

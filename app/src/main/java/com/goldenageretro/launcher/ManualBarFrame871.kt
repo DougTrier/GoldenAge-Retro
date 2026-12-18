@@ -104,14 +104,16 @@ private fun ManualCompactNavigation871(theme: Theme, frame: ManualBarFrame871,
         // Do not let a second line of navigation displace the heading below the reader.
         androidx.compose.runtime.CompositionLocalProvider(LocalDenseToolbar provides true) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     navigation()
                 }
                 overflow()
             }
         }
     } else {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight()), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(theme.tight()),
+            verticalArrangement = Arrangement.spacedBy(theme.tight())) {
             navigation()
             overflow()
         }

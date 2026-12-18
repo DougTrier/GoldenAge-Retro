@@ -593,7 +593,8 @@ private fun NetworkProfileFormBody(
                 if (existing == null) "ADD NETWORK SERVER" else "EDIT ${existing.displayName.uppercase()}",
                 style = TextStyle(color = NetGold, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Black, fontSize = 14.sp),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Action("Test", theme, compact = true, action = ::runTest)
                 Action("Browse", theme, compact = true, action = ::runBrowse)
                 Action("Save", theme, primary = true, compact = true, action = ::runSave)

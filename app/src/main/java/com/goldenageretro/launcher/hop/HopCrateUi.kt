@@ -1547,7 +1547,9 @@ internal fun HopCrateDrawer(
                         pickingView = false
                     }
                 }
-                DeckKey(stringResource(R.string.hop_crate_choose_folder), Modifier.fillMaxWidth()) { pickingView = false; onChooseFolder() }
+                DeckKey(stringResource(R.string.hop_crate_choose_folder), Modifier.fillMaxWidth()) {
+                    pickingView = false; onChooseFolder()
+                }
                 DeckKey("Network", Modifier.fillMaxWidth()) { pickingView = false; onOpenNetwork() }
                 DeckKey("Close", Modifier.fillMaxWidth()) { pickingView = false }
             }
@@ -1567,14 +1569,16 @@ internal fun HopCrateDrawer(
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Column(Modifier.weight(1f)) {
                     val title = when (deck) {
                         HopDeckMode.CD -> "CD Library"
                         HopDeckMode.TAPE -> "Tape Library"
                         HopDeckMode.VINYL -> stringResource(R.string.hop_crate_title)
                     }
-                    BasicText(title, style = TextStyle(CrateGold, 16.sp, FontWeight.Bold, fontFamily = FontFamily.Serif))
+                    BasicText(title, style = TextStyle(CrateGold, 16.sp,
+                        FontWeight.Bold, fontFamily = FontFamily.Serif))
                     BasicText(
                         listOfNotNull(folderLabel, "(${tracks.size})").joinToString(" "),
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(CrateGoldDim, 12.sp),
@@ -1641,7 +1645,8 @@ private fun HopDrawerSources(
         "NAS" to "NAS", "NETWORK_SHARE" to "Share",
     ) + roots.map { it.id to it.displayName }
     val label = choices.firstOrNull { it.first == sourceFilter }?.second ?: "Sources"
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         search()
         DeckKey("$label ▾", Modifier.weight(1f)) { picking = true }
         if (page.hasMore) DeckKey("More", Modifier.width(64.dp), action = onLoadMore)
@@ -1989,7 +1994,8 @@ private fun AlbumDetailView(
     else resolved.frontDetail ?: art?.sprite("sleeve-goldenage-1.webp")
 
     HopMediaSplit(Modifier.fillMaxSize(), album = true, art = {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             CratePill("← Albums", active = false, onClick = onBack)
             Box(
                 Modifier.size(164.dp).clip(RoundedCornerShape(6.dp))
@@ -2340,7 +2346,8 @@ private fun VinylSleeveCard(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.fillMaxWidth().height(artSize).hopRemoteFocus().clickable(onClick = onClick), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().height(artSize).hopRemoteFocus().clickable(onClick = onClick),
+            contentAlignment = Alignment.CenterStart) {
             // Peeking black vinyl LP disc visible ONLY while the record is sleeved (empty jacket while on platter!)
             if (discImg != null && recordIsInsideSleeve) {
                 Image(
@@ -2378,7 +2385,8 @@ private fun VinylSleeveCard(
         if (mediaStatus != null && onLoadMedia != null && onUnloadMedia != null) {
             HopCoverActionFooter(status = mediaStatus, onLoad = onLoadMedia, onUnload = onUnloadMedia, onExpand = onExpandMedia)
         }
-        Column(Modifier.fillMaxWidth().hopRemoteFocus().clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Column(Modifier.fillMaxWidth().hopRemoteFocus().clickable(onClick = onClick),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
             BasicText(
                 if (active) "▶ $title" else title,
                 Modifier.fillMaxWidth().hopCaption(),

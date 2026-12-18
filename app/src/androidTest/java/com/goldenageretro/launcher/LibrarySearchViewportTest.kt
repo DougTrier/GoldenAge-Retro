@@ -66,7 +66,8 @@ class LibrarySearchViewportTest {
     private var fixture: GenreEditorFixture? = null
     private val field = hasContentDescription("search")
     // The artwork and fallback buttons both expose this name and the same button role.
-    private val clear = hasContentDescription("Clear") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+    private val clear = hasContentDescription("Clear") and
+        SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
 
     @After fun detach() {
         ui.runOnUiThread { ui.activity.setContent { } }
@@ -133,7 +134,8 @@ class LibrarySearchViewportTest {
         assertTrue("the retained count belongs below the left list, outside the artwork viewport",
             count.right <= grid.left && count.bottom <= grid.bottom && count.top >= grid.top)
         for (label in listOf("Clear")) {
-            assertTrue("$label remains wholly visible without shrinking or hiding it", ui.onAllNodes(clear).fetchSemanticsNodes().any {
+            assertTrue("$label remains wholly visible without shrinking or hiding it",
+                ui.onAllNodes(clear).fetchSemanticsNodes().any {
                 val bounds = it.boundsInRoot
                 bounds.width > 0f && bounds.height > 0f && bounds.left >= window.left && bounds.right <= window.right &&
                     bounds.top >= window.top && bounds.bottom <= window.bottom

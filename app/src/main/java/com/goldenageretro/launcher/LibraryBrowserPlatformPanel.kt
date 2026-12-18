@@ -327,7 +327,9 @@ internal fun LibraryPlatformPanel(
         ) {
             item(key = ROW_PLACES) {
                 Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    LibraryPanels(theme) { label, onClick -> EntryRow(label, null, false, label) { dismissSheet(); onClick() } }
+                    LibraryPanels(theme) { label, onClick ->
+                        EntryRow(label, null, false, label) { dismissSheet(); onClick() }
+                    }
                 }
             }
             items(arranged.shown, key = { it.listKey }) { row ->

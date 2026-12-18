@@ -816,7 +816,8 @@ private fun rememberHopFolderPicker(
     return {
         // Some TV images advertise a system DocumentsStub that immediately cancels every request.
         val target = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE)
-        if (tv && target.resolveActivity(context.packageManager)?.packageName == "com.android.tv.frameworkpackagestubs") {
+        if (tv &&
+            target.resolveActivity(context.packageManager)?.packageName == "com.android.tv.frameworkpackagestubs") {
             unavailable()
         } else {
             try {
@@ -1121,15 +1122,18 @@ private fun Modifier.hopDeckKeyControls(
     if (native.keyCode == KeyEvent.KEYCODE_BUTTON_Y) return@routeDeckKeys true
     if (native.action != KeyEvent.ACTION_DOWN) return@routeDeckKeys false
     // Hand the remote to Compose so arrows can traverse the console and the shelf.
-    val gamepad = native.isFromSource(InputDevice.SOURCE_GAMEPAD) || native.device?.supportsSource(InputDevice.SOURCE_GAMEPAD) == true
+    val gamepad = native.isFromSource(InputDevice.SOURCE_GAMEPAD) ||
+        native.device?.supportsSource(InputDevice.SOURCE_GAMEPAD) == true
     if (!dualScreen && !gamepad &&
-        (native.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER || native.keyCode == KeyEvent.KEYCODE_ENTER)
+        (native.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER ||
+            native.keyCode == KeyEvent.KEYCODE_ENTER)
     ) return@routeDeckKeys false
     when (table.settings.deckMode) {
         HopDeckMode.CD -> handleCdKey(native.keyCode, table, crate, onSelectTrack)
         HopDeckMode.TAPE -> handleTapeKey(native.keyCode, table, onFlipSide)
         HopDeckMode.VINYL -> {
-            val layout = HopLayout(art.manifest, Size(view.width.toFloat(), view.height.toFloat()), deckOnly = dualScreen || view.height > view.width)
+            val layout = HopLayout(art.manifest, Size(view.width.toFloat(), view.height.toFloat()),
+                deckOnly = dualScreen || view.height > view.width)
             val focus = getFocus()
             when (native.keyCode) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> {
@@ -1506,14 +1510,17 @@ private fun HopSingleScreenStage(
                         showCover = true,
                         state = table.engine.state(),
                         getLiveVuState = getVinylState,
-                        activeIndex = if (mode == HopDeckMode.CD) discPos.trackIndexInAlbum.coerceAtLeast(0) else crate.index,
+                        activeIndex = if (mode == HopDeckMode.CD) discPos.trackIndexInAlbum
+                            .coerceAtLeast(0) else crate.index,
                         trackCount = if (mode == HopDeckMode.CD) discPos.albumTrackCount else crate.tracks.size,
-                        liveTrack = table.record?.track?.let { cur -> crate.tracks.firstOrNull { it.matchesTrack(cur) } },
+                        liveTrack = table.record?.track?.let { cur ->
+                            crate.tracks.firstOrNull { it.matchesTrack(cur) } },
                         modifier = Modifier.fillMaxWidth(0.26f).fillMaxHeight().padding(6.dp),
                     )
                 }
                 when (mode) {
-                    HopDeckMode.TAPE -> HopZoomableStage(resetKey = HopDeckMode.TAPE, modifier = Modifier.fillMaxSize()) {
+                    HopDeckMode.TAPE -> HopZoomableStage(resetKey = HopDeckMode.TAPE,
+                        modifier = Modifier.fillMaxSize()) {
                         HopTapePlayerStage(
                             art = art,
                             table = table,
@@ -1532,12 +1539,14 @@ private fun HopSingleScreenStage(
                                 val alb = discPos.album ?: return@HopTapePlayerStage
                                 val wantB = table.tapeMachine.activeSide == HopTapeSide.SIDE_B
                                 val targetSide = if (wantB && alb.sideB.isNotEmpty()) alb.sideB else alb.sideA
-                                val durs = table.record?.sideDurations?.takeIf { it.size == targetSide.size } ?: List(targetSide.size) { 180.0 }
+                                val durs = table.record?.sideDurations?.takeIf { it.size == targetSide.size } ?:
+                                    List(targetSide.size) { 180.0 }
                                 val (sideIdx, posSec) = HopTapePhysics.resolveSideSeek(durs, sideProg * durs.sum())
                                 val target = targetSide.getOrNull(sideIdx) ?: return@HopTapePlayerStage
                                 val gIdx = crate.tracks.indexOfFirst { it.uri == target.uri }
                                 val prog = (posSec / durs.getOrElse(sideIdx) { 180.0 }).coerceIn(0.0, 0.99)
-                                if (gIdx >= 0) table.dropIntoTrackOnSameSide(target, sideIdx, targetSide.size, wantB, prog)
+                                if (gIdx >= 0) table.dropIntoTrackOnSameSide(target,
+                                    sideIdx, targetSide.size, wantB, prog)
                             },
                         )
                     }
@@ -1551,11 +1560,13 @@ private fun HopSingleScreenStage(
                             trackCount = discPos.albumTrackCount,
                             activeAlbum = discPos.album,
                             onPrevTrack = {
-                                val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album, crate.tracks, table.record?.track, -1)
+                                val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album,
+                                    crate.tracks, table.record?.track, -1)
                                 if (idx >= 0) onSelectTrack(idx)
                             },
                             onNextTrack = {
-                                val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album, crate.tracks, table.record?.track, +1)
+                                val idx = HopDiscQueue.stepGlobalIndexWithinAlbum(discPos.album,
+                                    crate.tracks, table.record?.track, +1)
                                 if (idx >= 0) onSelectTrack(idx) else table.stopAndResetDigital()
                             },
                         )
@@ -1622,7 +1633,8 @@ private fun HopSingleScreenVinylDeck(
                                 if (awaitCleanSingleTap(down)) onPress(hit)
                                 return@awaitEachGesture
                             }
-                            if (!table.motor && tryPlatterDoubleTapFlip(down, lastPlatterTap, lastPlatterPos, flipSingleVinyl)) {
+                            if (!table.motor && tryPlatterDoubleTapFlip(down,
+                                lastPlatterTap, lastPlatterPos, flipSingleVinyl)) {
                                 return@awaitEachGesture
                             }
                             scratch(table, HopLayout(art.manifest, size.toSize(), deckOnly = true), down)
@@ -1643,7 +1655,8 @@ private fun HopSingleScreenVinylDeck(
                                     onPress(control)
                                 }
                             }
-                            !table.motor && tryPlatterDoubleTapFlip(down, lastPlatterTap, lastPlatterPos, flipSingleVinyl) -> Unit
+                            !table.motor && tryPlatterDoubleTapFlip(down, lastPlatterTap,
+                                lastPlatterPos, flipSingleVinyl) -> Unit
                             else -> scratch(table, layout, down)
                         }
                     }
@@ -1652,7 +1665,8 @@ private fun HopSingleScreenVinylDeck(
                 val now = getTick()
                 val state = getVinylState()
                 val layout = HopLayout(art.manifest, size, deckOnly = deckOnly || table.settings.lowAngleView)
-                val scene = HopScene(art, layout, table, state, now, words, measurer, focus, crate.tracks.size, crate.index)
+                val scene = HopScene(art, layout, table, state, now, words,
+                    measurer, focus, crate.tracks.size, crate.index)
                 if (table.settings.lowAngleView) {
                     with(HopLowAngleStage) { draw(scene, dustCoverClosed = table.settings.dustCoverClosed) }
                 } else if (deckOnly) {

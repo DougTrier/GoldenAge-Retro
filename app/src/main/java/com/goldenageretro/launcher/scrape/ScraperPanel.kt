@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import com.goldenageretro.launcher.Action
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.InsetRow
+import com.goldenageretro.launcher.LocalBoundedActionFocus
 import com.goldenageretro.launcher.LocalPageFloor
 import com.goldenageretro.launcher.LocalPrimary
 import com.goldenageretro.launcher.primaryFocus
@@ -269,7 +270,7 @@ private class ScraperPageState(private val login: ScraperLogin, private val scop
 
 @Composable
 internal fun ScraperPage(theme: Theme, login: ScraperLogin, standalone: Boolean = false) {
-    CompositionLocalProvider(com.goldenageretro.launcher.LocalBoundedActionFocus provides true) {
+    CompositionLocalProvider(LocalBoundedActionFocus provides true) {
         ScraperPageContent(theme, login, standalone)
     }
 }
@@ -287,7 +288,8 @@ private fun ScraperPageContent(theme: Theme, login: ScraperLogin, standalone: Bo
     val account: @Composable ColumnScope.(Boolean) -> Unit = { whole ->
         // Keep account recovery actions visible while longer optional source controls scroll.
         val scroll = rememberScrollState()
-        Column(if (whole) Modifier.fillMaxWidth() else Modifier.weight(1f).fillMaxWidth().focusGroup().verticalScroll(scroll),
+        Column(if (whole) Modifier.fillMaxWidth() else Modifier.weight(1f)
+            .fillMaxWidth().focusGroup().verticalScroll(scroll),
             verticalArrangement = Arrangement.spacedBy(theme.tight())) {
             ScraperAccountForm(theme, state)
             SourceGenreControls(theme, refreshKey = state.observed, scope = scope)
@@ -421,7 +423,8 @@ private fun ScraperEntryPane(theme: Theme, modifier: Modifier, compact: Boolean,
 @Composable
 private fun ColumnScope.ScraperAccountForm(theme: Theme, state: ScraperPageState) {
         Copy(stringResource(R.string.scraper_message), theme, MetricRole.CAPTION, ColorRole.MUTED)
-        if (!ScreenScraperCredentials.available) ScraperReading(theme, stringResource(R.string.scraper_not_in_build), ColorRole.ACCENT)
+        if (!ScreenScraperCredentials.available) ScraperReading(theme,
+            stringResource(R.string.scraper_not_in_build), ColorRole.ACCENT)
         else {
             SignInField(theme, stringResource(R.string.scraper_user), state.user, secret = false) { state.user = it }
             SignInField(theme, stringResource(R.string.scraper_password), state.password, secret = true) { state.password = it }
