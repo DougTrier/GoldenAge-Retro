@@ -24,6 +24,7 @@ import com.goldenageretro.launcher.setup.GetMoreFilter
 import com.goldenageretro.launcher.setup.OfficialPageReachability
 import com.goldenageretro.launcher.setup.classifyOfficialPageResult
 import com.goldenageretro.launcher.setup.emulatorCatalogEntries
+import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
 import com.goldenageretro.security.http.Failure
 import com.goldenageretro.security.http.HttpsResult
 import com.goldenageretro.security.http.Refusal
@@ -703,5 +704,28 @@ class OperationFastSetupBehavioralRegressionTest {
             assertTrue("Missing direct feed URL for $id", !entry.releaseApiUrl.isNullOrBlank())
             assertTrue("Missing pinned cert for $id", entry.directCertSha256Allowlist.isNotEmpty())
         }
+    }
+
+    @Test
+    fun onb20_recommendedConsensusEmulatorsSortAboveAlternativesAndDelistedClassicBoyRemoved() {
+        // INV-ONB-20: Consensus #1 emulators per platform always sort above secondary forks, and delisted
+        // Play Store entries (ClassicBoy Lite) stay excluded from the catalog.
+        assertEquals(null, EmulatorUpdateCatalog.entryForPackage("com.portableandroid.classicboyLite"))
+        val available = emulatorCatalogEntries(
+            installed = emptySet(),
+            scannedPlatforms = setOf("nintendo-3ds", "ps2", "xbox", "ps-vita", "psp", "gamecube", "dreamcast"),
+        ).getValue(GetMoreFilter.NOT_INSTALLED)
+        val recCount = available.count { it.id in EmulatorUpdateCatalog.RECOMMENDED_IDS }
+        assertTrue("Expected consensus recommended picks at top", recCount >= 6)
+        assertTrue(
+            "Every recommended pick must appear before all secondary alternatives",
+            available.take(recCount).all { it.id in EmulatorUpdateCatalog.RECOMMENDED_IDS },
+        )
+        assertEquals("retroarch", available.first().id)
+        val topIds = available.take(recCount).map { it.id }
+        assertTrue("Azahar must be the consensus 3DS pick", "azahar" in topIds)
+        assertFalse("Borked3DS must stay below Recommended divider", "borked3ds" in topIds)
+        assertFalse("Citra MMJ must stay below Recommended divider", "citra_mmj" in topIds)
+        assertFalse("ARMSX2 must stay below Recommended divider", "armsx2" in topIds)
     }
 }

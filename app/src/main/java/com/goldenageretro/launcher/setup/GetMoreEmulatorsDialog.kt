@@ -27,8 +27,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -255,9 +257,10 @@ internal fun GetMoreEmulatorsDialog(
 }
 
 /**
- * INV-ONB-16: Filters the catalog to only emulators covering [scannedPlatforms] (when provided) and
- * ranks highest-value multi-system starters first (RetroArch #1, then recommended/starter standalones,
- * then direct GitHub APK releases), with already-installed emulators kept clearly marked below.
+ * INV-ONB-16 / INV-ONB-20: Filters the catalog to only emulators covering [scannedPlatforms] (when
+ * provided) and ranks the single community-consensus #1 emulator per platform family first
+ * (RetroArch #1, then direct-install consensus picks, then Play/site consensus picks), followed by
+ * alternate forks below the divider and already-installed emulators last.
  */
 internal fun emulatorCatalogEntries(
     installed: Set<String>,
@@ -273,14 +276,14 @@ internal fun emulatorCatalogEntries(
     val all = pool.sortedWith(
         compareBy<EmulatorReleaseEntry> { it.packageName in installed }
             .thenByDescending { it.id == "retroarch" }
-            .thenByDescending { it.starterPack || EmulatorRoutes.isRecommendedPackage(it.packageName) }
+            .thenByDescending { it.id in EmulatorUpdateCatalog.RECOMMENDED_IDS }
             .thenByDescending { it.releaseApiUrl != null }
             .thenBy { it.label.lowercase() },
     )
     val available = all.filterNot { it.packageName in installed }
     val obtainium = all.filter { it.obtainiumSourceUrl != null }.sortedWith(
         compareBy<EmulatorReleaseEntry> { it.packageName in installed }
-            .thenByDescending { it.starterPack || EmulatorRoutes.isRecommendedPackage(it.packageName) }
+            .thenByDescending { it.id in EmulatorUpdateCatalog.RECOMMENDED_IDS }
             .thenBy { it.label.lowercase() },
     )
     return mapOf(
@@ -422,18 +425,88 @@ internal fun GetMoreCatalog(
                             Copy(stringResource(R.string.emulator_catalog_empty), theme,
                                 MetricRole.BODY, ColorRole.MUTED)
                         }
-                    }
-                    itemsIndexed(visible, key = { _, entry -> entry.id }) { index, entry ->
-                        GetMoreEmulatorRow(
-                            theme = theme, entry = entry, isFirst = index == 0, compact = compact,
-                            installed = entry.packageName in installedPackages, obtainiumMode = obtainium,
-                            obtainiumInstalled = obtainiumInstalled == true, busy = busy,
-                            busyHere = busyId == entry.id || progress?.entryId == entry.id,
-                            onClick = { onEntry(entry) },
+                    } else {
+                        catalogEmulatorRows(
+                            theme = theme, visible = visible, filter = filter,
+                            installedPackages = installedPackages, compact = compact, obtainium = obtainium,
+                            obtainiumInstalled = obtainiumInstalled == true, busy = busy, busyId = busyId,
+                            progressEntryId = progress?.entryId, onEntry = onEntry,
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+private fun LazyListScope.catalogEmulatorRows(
+    theme: Theme,
+    visible: List<EmulatorReleaseEntry>,
+    filter: GetMoreFilter,
+    installedPackages: Set<String>,
+    compact: Boolean,
+    obtainium: Boolean,
+    obtainiumInstalled: Boolean,
+    busy: Boolean,
+    busyId: String?,
+    progressEntryId: String?,
+    onEntry: (EmulatorReleaseEntry) -> Unit,
+) {
+    val splitSections = filter == GetMoreFilter.NOT_INSTALLED || filter == GetMoreFilter.DIRECT_ONLY
+    if (!splitSections) {
+        itemsIndexed(visible, key = { _, entry -> entry.id }) { index, entry ->
+            GetMoreEmulatorRow(
+                theme = theme, entry = entry, isFirst = index == 0, compact = compact,
+                installed = entry.packageName in installedPackages, obtainiumMode = obtainium,
+                obtainiumInstalled = obtainiumInstalled, busy = busy,
+                busyHere = busyId == entry.id || progressEntryId == entry.id,
+                onClick = { onEntry(entry) },
+            )
+        }
+        return
+    }
+    val recommended = visible.filter { it.id in EmulatorUpdateCatalog.RECOMMENDED_IDS }
+    val alternatives = visible.filterNot { it.id in EmulatorUpdateCatalog.RECOMMENDED_IDS }
+    if (recommended.isNotEmpty()) {
+        item(key = "section-recommended") {
+            Copy(
+                stringResource(R.string.emulator_catalog_section_recommended, recommended.size),
+                theme, MetricRole.CAPTION, ColorRole.ACCENT, weight = 700,
+            )
+        }
+        itemsIndexed(recommended, key = { _, entry -> entry.id }) { index, entry ->
+            GetMoreEmulatorRow(
+                theme = theme, entry = entry, isFirst = index == 0, compact = compact,
+                installed = false, obtainiumMode = false, obtainiumInstalled = obtainiumInstalled,
+                busy = busy, busyHere = busyId == entry.id || progressEntryId == entry.id,
+                onClick = { onEntry(entry) },
+            )
+        }
+    } else {
+        item(key = "section-recommended-done") {
+            Copy(
+                stringResource(R.string.emulator_catalog_all_recommended_done),
+                theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 700,
+            )
+        }
+    }
+    if (alternatives.isNotEmpty()) {
+        item(key = "section-alternatives-header") {
+            Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.fillMaxWidth().height(1.dp).background(theme.ink(ColorRole.MUTED).copy(alpha = 0.35f)))
+                Copy(
+                    stringResource(R.string.emulator_catalog_section_alternatives, alternatives.size),
+                    theme, MetricRole.CAPTION, ColorRole.MUTED, weight = 700,
+                )
+            }
+        }
+        itemsIndexed(alternatives, key = { _, entry -> entry.id }) { _, entry ->
+            GetMoreEmulatorRow(
+                theme = theme, entry = entry, isFirst = false, compact = compact,
+                installed = false, obtainiumMode = false, obtainiumInstalled = obtainiumInstalled,
+                busy = busy, busyHere = busyId == entry.id || progressEntryId == entry.id,
+                onClick = { onEntry(entry) },
+            )
         }
     }
 }

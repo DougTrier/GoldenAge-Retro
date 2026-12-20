@@ -79,4 +79,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="emulator_catalog_link_broken">%1$s’s download page looks unavailable right now. Try Obtainium or check Settings › Check for Updates.</string>
     <string name="emulator_catalog_offline">No internet connection. Connect to Wi-Fi to download %1$s.</string>
     <string name="emulator_setup_get_emulators">Get emulators</string>
+    <string name="emulator_catalog_section_recommended">★ Recommended for your games (%1$d)</string>
+    <string name="emulator_catalog_all_recommended_done">✓ All recommended emulators installed — ready to play!</string>
+    <string name="emulator_catalog_section_alternatives">Other alternatives (%1$d)</string>
 </resources>

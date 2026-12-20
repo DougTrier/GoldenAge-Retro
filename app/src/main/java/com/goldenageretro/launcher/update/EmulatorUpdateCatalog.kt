@@ -96,6 +96,29 @@ sealed interface EmulatorUpdateDecision {
 internal object EmulatorUpdateCatalog {
     private const val MAX_JSON_BYTES = 512 * 1024
 
+    /**
+     * Community-consensus #1 emulator per platform family (INV-ONB-20). Shown in the top Recommended
+     * section of Get more emulators (filtered to scanned platforms) so users can tap straight down
+     * Install -> Install -> Install without wading through duplicate forks.
+     */
+    val RECOMMENDED_IDS: Set<String> = setOf(
+        "retroarch",
+        "dolphin",
+        "ppsspp",
+        "flycast",
+        "melonds",
+        "nethersx2",
+        "azahar",
+        "hakux",
+        "vita3k",
+        "cemu",
+        "aps3e",
+        "eden",
+        "duckstation",
+        "mupen64plus_fz",
+        "scummvm",
+    )
+
     private fun gh(
         id: String,
         label: String,
@@ -431,7 +454,6 @@ internal object EmulatorUpdateCatalog {
         play("pizzaboy_sc", "Pizza Boy SC Basic", "it.dbtecno.pizzaboyscbasic", "Genesis / Master System / Game Gear"),
         play("myboy", "My Boy! Free", "com.fastemulator.gbafree", "Game Boy Advance"),
         play("myoldboy", "My OldBoy! Free", "com.fastemulator.gbcfree", "Game Boy / Game Boy Color"),
-        play("classicboy", "ClassicBoy Lite", "com.portableandroid.classicboyLite", "Multi-system retro emulator"),
         play("emubox", "EmuBox", "com.emulator.box.aio", "SNES / PlayStation / GBA / DS"),
         play("super64", "Super64 Plus", "org.mupen64plusae.super64bit.free", "Nintendo 64"),
         play("colem", "ColEm", "com.fms.colem", "ColecoVision"),

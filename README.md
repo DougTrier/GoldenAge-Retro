@@ -21,7 +21,7 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 
 **Published download: Version 1.34.1.6 · build 50** · Android 11 or later (API 30+) · Signed APK (`38.6 MiB`)
 
-**Current source: Version 1.34.1.9 · build 53.** See the [build 53 source notes](docs/releases/build53.md) for 1-tap direct cert-pinned official APK installation for RetroArch (64-bit), Dolphin, and PPSSPP (bypassing web pages automatically as new upstream builds ship), plus platform-selectable post-scan Free Box Art and scanned-platforms-only Emulator Setup (`INV-ONB-01..19`).
+**Current source: Version 1.34.1.10 · build 54.** See the [build 54 source notes](docs/releases/build54.md) for the two-section Recommended vs. Other alternatives emulator list (putting the consensus #1 emulator per scanned system right at the top for instant Install → Install setup), direct cert-pinned official APK feeds for RetroArch, Dolphin, and PPSSPP, and platform-selectable Free Box Art (`INV-ONB-01..20`).
 
 1. Download the **[signed APK][apk]** directly on your handheld, or copy it over from a computer (also listed on the [GitHub release page][release] with its [SHA-256 checksum][checksum]).
 2. Open the APK from **Downloads** and allow your browser or file manager to install unknown apps if Android asks.
