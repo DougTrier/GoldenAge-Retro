@@ -21,5 +21,22 @@ SPDX-License-Identifier: Apache-2.0
     <string name="quick_scan_partial">First folder saved. Choose a folder on the second drive to scan both.</string>
     <string name="quick_scan_continue">Choose second folder</string>
     <string name="quick_scan_failed">Couldn’t start the scan. Check the drive and folder access.</string>
-    <string name="quick_scan_fetch_free_art">Fetch Free Box Art (Libretro)</string>
+    <string name="quick_scan_fetch_free_art">Choose Free Box Art (Libretro)</string>
+    <string name="quick_scan_art_title">Download free box art?</string>
+    <string name="quick_scan_art_subtitle">Choose which platforms to fetch free box art for (%1$s games across %2$s platforms). Games that already have art are skipped.</string>
+    <string name="quick_scan_art_subtitle_space">Choose which platforms to fetch free box art for (%1$s games across %2$s platforms · %3$s free). Games with art are skipped.</string>
+    <string name="quick_scan_art_large_library_note">Large library detected — platforms start unchecked so your storage stays in your control.</string>
+    <string name="quick_scan_art_select_all">Select All</string>
+    <string name="quick_scan_art_clear_all">Clear</string>
+    <string name="quick_scan_art_selected_summary">%1$s of %2$s platforms · %3$s games</string>
+    <string name="quick_scan_art_platform_checked">✓ %1$s (%2$s)</string>
+    <string name="quick_scan_art_platform_unchecked">%1$s (%2$s)</string>
+    <string name="quick_scan_art_cap_label">Storage limit for downloaded art (always stops with 256 MB free):</string>
+    <string name="quick_scan_art_download_selected">Download Art (%1$s)</string>
+    <string name="quick_scan_art_pick_one">Select at least one platform above, or skip.</string>
+    <string name="quick_scan_art_skip">Skip for now</string>
+    <plurals name="quick_scan_art_platforms_count">
+        <item quantity="one">%d platform</item>
+        <item quantity="other">%d platforms</item>
+    </plurals>
 </resources>

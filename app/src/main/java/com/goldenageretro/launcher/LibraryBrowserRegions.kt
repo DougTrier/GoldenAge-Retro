@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +40,11 @@ import com.goldenageretro.launcher.apps.NativePortsStore
 import com.goldenageretro.launcher.apps.ObservePackageChanges
 import com.goldenageretro.launcher.apps.focusIfPossible
 import com.goldenageretro.launcher.apps.liveStarted
+import com.goldenageretro.launcher.setup.FirstRunAutoSetup
+import com.goldenageretro.launcher.setup.GetMoreEmulatorsDialog
+import com.goldenageretro.launcher.setup.PostScanArtPickerDialog
 import com.goldenageretro.launcher.shortcuts.PcSteamCardItem
+import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
 import com.goldenageretro.launcher.shortcuts.PcSteamCatalog
 import com.goldenageretro.launcher.shortcuts.PcSteamInlinePane
 import kotlinx.coroutines.Dispatchers
@@ -936,6 +941,44 @@ private fun LibraryBrowserModalsRegion(
         platformPanelData = platformPanelData, platformPanelActions = platformPanelActions,
         onDismissPicker = { vm.setPicking(false) },
     )
+    val pendingEmulatorOffer by FirstRunAutoSetup.pendingEmulatorOffer.collectAsState()
+    pendingEmulatorOffer?.let { platforms ->
+        var pkgTick by remember { mutableIntStateOf(0) }
+        var installedCatalog by remember { mutableStateOf<Set<String>>(emptySet()) }
+        ObservePackageChanges { pkgTick++ }
+        LaunchedEffect(pkgTick, platforms) {
+            installedCatalog = withContext(Dispatchers.IO) {
+                EmulatorUpdateCatalog.ENTRIES.filter { entry ->
+                    try {
+                        s.context.packageManager.getPackageInfo(entry.packageName, 0)
+                        true
+                    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                        false
+                    }
+                }.mapTo(LinkedHashSet()) { it.packageName }
+            }
+        }
+        GetMoreEmulatorsDialog(
+            theme = theme,
+            installedPackages = installedCatalog,
+            onInstalledChanged = { pkgTick++ },
+            onDismiss = FirstRunAutoSetup::dismissEmulatorOffer,
+            scannedPlatforms = platforms,
+        )
+    }
+    val pendingArtOffer by FirstRunAutoSetup.pendingArtOffer.collectAsState()
+    if (pendingEmulatorOffer == null) {
+        pendingArtOffer?.let { offer ->
+            PostScanArtPickerDialog(
+                theme = theme,
+                offer = offer,
+                onDownload = { selectedPlatforms, chosenCap ->
+                    FirstRunAutoSetup.startSelectedArt(s.context, selectedPlatforms, chosenCap)
+                },
+                onSkip = FirstRunAutoSetup::dismissArtOffer,
+            )
+        }
+    }
 }
 
 /** Back can retire a draft before the next frame removes its press handler. A loading draft also has a token. */
@@ -1028,11 +1071,15 @@ private fun LibraryPostScanCardOneFocusEffect(
     currentCards: () -> List<LibraryGamePreview>,
 ) {
     var lastResetScanSeq by rememberSaveable { mutableStateOf<Long?>(null) }
+    val pendingEmulatorOffer by FirstRunAutoSetup.pendingEmulatorOffer.collectAsState()
+    val pendingArtOffer by FirstRunAutoSetup.pendingArtOffer.collectAsState()
+    val noSetupModalOpen = pendingEmulatorOffer == null && pendingArtOffer == null
     val cardsSnapshot = currentCards()
     val publishedBrowseCount = s.pages.countFor(browseView)
     val firstKey = cardsSnapshot.firstOrNull()?.gameId?.toString()
     val hasNonAndroidCard = cardsSnapshot.any { it.platformId != ANDROID_PLATFORM_ID }
     val readyForPostScanReset = browseCurrent && s.choiceView == ALL_VIEW && !s.searching &&
+        noSetupModalOpen &&
         isGridReadyForPostScanReset(
             finished = scanFinished,
             lastHandledSequence = lastResetScanSeq,
@@ -1050,6 +1097,7 @@ private fun LibraryPostScanCardOneFocusEffect(
         cardsSnapshot.size,
         publishedBrowseCount,
         firstKey,
+        noSetupModalOpen,
     ) {
         val finished = scanFinished
         if (readyForPostScanReset && firstKey != null) {

@@ -20,10 +20,19 @@ import com.goldenageretro.launcher.setup.DetectedDrive
 import com.goldenageretro.launcher.setup.DetectedFolderCandidate
 import com.goldenageretro.launcher.setup.DeviceStorageProbe
 import com.goldenageretro.launcher.setup.FirstRunAutoSetup
+import com.goldenageretro.launcher.setup.GetMoreFilter
+import com.goldenageretro.launcher.setup.OfficialPageReachability
+import com.goldenageretro.launcher.setup.classifyOfficialPageResult
+import com.goldenageretro.launcher.setup.emulatorCatalogEntries
+import com.goldenageretro.security.http.Failure
+import com.goldenageretro.security.http.HttpsResult
+import com.goldenageretro.security.http.Refusal
 import com.goldenageretro.persistence.LaunchChoiceScope
 import com.goldenageretro.persistence.LaunchChoiceSnapshot
 import com.goldenageretro.persistence.LaunchPreference
+import com.goldenageretro.persistence.LibraryGamePreview
 import com.goldenageretro.persistence.LibraryScanStatus
+import com.goldenageretro.persistence.LibraryTitleSource
 import java.io.File
 import java.util.UUID
 import org.junit.Assert.assertEquals
@@ -138,6 +147,7 @@ class OperationFastSetupBehavioralRegressionTest {
         val dynamicLaunchers = setOf("com.retroid.launcher", "com.oem.future.home")
         assertTrue(isExcludedFromAutoAndroidGames("org.es_de.frontend", dynamicLaunchers))
         assertTrue(isExcludedFromAutoAndroidGames("com.magneticchen.daijishou", dynamicLaunchers))
+        assertTrue(isExcludedFromAutoAndroidGames("net.kdt.pojavlaunch", dynamicLaunchers))
         assertTrue(isExcludedFromAutoAndroidGames("com.retroid.launcher", dynamicLaunchers))
         assertTrue(isExcludedFromAutoAndroidGames("com.oem.future.home", dynamicLaunchers))
         assertTrue(isExcludedFromAutoAndroidGames("com.mixplorer.beta", dynamicLaunchers))
@@ -341,8 +351,8 @@ class OperationFastSetupBehavioralRegressionTest {
     }
 
     @Test
-    fun onb10_autoSetupTriggersFreeArtOnceAndAutoDefaultsUniqueRecommendedEmulator() {
-        // INV-ONB-10: First full scan triggers background Free Box Art once, and unique recommended route auto-plays.
+    fun onb10_autoSetupOffersPlatformArtPickerOnceAndAutoDefaultsUniqueRecommendedEmulator() {
+        // INV-ONB-10: First full scan offers explicit platform art picker once, and unique recommended route plays.
         val published = LibraryScanStatus.Published(
             completeScope = true,
             gameCount = 62L,
@@ -350,26 +360,26 @@ class OperationFastSetupBehavioralRegressionTest {
             reviewCount = 0L,
         )
         assertTrue(
-            FirstRunAutoSetup.shouldTriggerAutoFreeArt(
+            FirstRunAutoSetup.shouldOfferPostScanArtPicker(
                 platformScopedScan = false,
                 status = published,
-                alreadyTriggered = false,
+                alreadyOffered = false,
                 freeArtRunning = false,
             ),
         )
         assertFalse(
-            FirstRunAutoSetup.shouldTriggerAutoFreeArt(
+            FirstRunAutoSetup.shouldOfferPostScanArtPicker(
                 platformScopedScan = false,
                 status = published,
-                alreadyTriggered = true,
+                alreadyOffered = true,
                 freeArtRunning = false,
             ),
         )
         assertFalse(
-            FirstRunAutoSetup.shouldTriggerAutoFreeArt(
+            FirstRunAutoSetup.shouldOfferPostScanArtPicker(
                 platformScopedScan = true,
                 status = published,
-                alreadyTriggered = false,
+                alreadyOffered = false,
                 freeArtRunning = false,
             ),
         )
@@ -542,5 +552,127 @@ class OperationFastSetupBehavioralRegressionTest {
             packageName = "com.retroarch.aarch64",
         )
         assertEquals(duckstation, automaticEmulatorDefault(listOf(duckstation, retroArchPs1)))
+    }
+
+    @Test
+    fun onb15_postScanArtPickerRequiresExplicitSelectionOnLargeLibrariesAndFiltersByPlatform() {
+        // INV-ONB-15: Post-scan Free Box Art never silently dumps gigabytes for a 7,500-game library.
+        // Small libraries pre-select eligible platforms; large libraries (> 150) start unchecked, and
+        // downloading only touches explicitly chosen platforms while ignoring unsupported systems.
+        fun preview(id: Int, platformId: String) = LibraryGamePreview(
+            gameId = UUID(0L, id.toLong()),
+            platformId = platformId,
+            title = "Game $id",
+            titleSource = LibraryTitleSource.SOURCE_LABEL,
+            unavailable = false,
+            favorite = false,
+            hidden = false,
+            favoriteRevision = 0L,
+            hiddenRevision = 0L,
+            identityLinkRevision = 0L,
+            editable = true,
+        )
+
+        val small = listOf(
+            preview(1, "psp"),
+            preview(2, "dreamcast"),
+            preview(3, "android"),
+        )
+        val smallOffer = checkNotNull(
+            FirstRunAutoSetup.buildPostScanArtOffer(
+                games = small,
+                freeSpaceBytes = 12_000_000_000L,
+                currentArtLimitBytes = null,
+                nameForPlatform = { it.uppercase() },
+            ),
+        )
+        assertEquals(2, smallOffer.totalEligibleGames)
+        assertFalse(smallOffer.isLargeLibrary)
+        assertEquals(setOf("psp", "dreamcast"), smallOffer.initialSelectedPlatformIds)
+
+        val huge = (1..200).map { preview(it, "arcade") } + listOf(preview(201, "psp"))
+        val hugeOffer = checkNotNull(
+            FirstRunAutoSetup.buildPostScanArtOffer(
+                games = huge,
+                freeSpaceBytes = 4_000_000_000L,
+                currentArtLimitBytes = null,
+                nameForPlatform = { it.uppercase() },
+            ),
+        )
+        assertEquals(201, hugeOffer.totalEligibleGames)
+        assertTrue(hugeOffer.isLargeLibrary)
+        assertEquals(emptySet<String>(), hugeOffer.initialSelectedPlatformIds)
+
+        val pspOnly = FirstRunAutoSetup.filterGamesForSelectedPlatforms(huge, setOf("psp"))
+        assertEquals(1, pspOnly.size)
+        assertEquals("psp", pspOnly.single().platformId)
+        assertTrue(FirstRunAutoSetup.filterGamesForSelectedPlatforms(huge, emptySet()).isEmpty())
+    }
+
+    @Test
+    fun onb16_emulatorCatalogFiltersToScannedPlatformsAndRanksRetroArchAndStartersFirst() {
+        // INV-ONB-16: Emulator list covers only scanned platforms (when present) with RetroArch #1,
+        // followed by top standalone emulators for those platforms, and already-installed last.
+        val scoped = emulatorCatalogEntries(
+            installed = emptySet(),
+            scannedPlatforms = setOf("psp", "gamecube"),
+        ).getValue(GetMoreFilter.NOT_INSTALLED)
+        assertEquals("retroarch", scoped.first().id)
+        val ids = scoped.map { it.id }
+        assertTrue("Expected Dolphin for GameCube", "dolphin" in ids)
+        assertTrue("Expected PPSSPP for PSP", "ppsspp" in ids)
+        assertFalse("Unscanned Vita3K should not clutter PSP/GC list", "vita3k" in ids)
+        assertFalse("Unscanned aPS3e should not clutter PSP/GC list", "aps3e" in ids)
+
+        // Installed emulators move cleanly out of Not Installed and sort after uninstalled in All.
+        val afterInstall = emulatorCatalogEntries(
+            installed = setOf("com.retroarch.aarch64"),
+            scannedPlatforms = setOf("psp", "gamecube"),
+        )
+        assertFalse(afterInstall.getValue(GetMoreFilter.NOT_INSTALLED).any { it.id == "retroarch" })
+        assertEquals("retroarch", afterInstall.getValue(GetMoreFilter.ALL).last().id)
+    }
+
+    @Test
+    fun onb17_zeroEmulatorsAfterScanTriggersScannedPlatformEmulatorSetupOffer() {
+        // INV-ONB-17: Fresh scan with zero installed emulators covering scanned ROMs offers Emulator Setup;
+        // once any emulator covering a scanned platform is installed, offer does not interrupt.
+        val scanned = setOf("psp", "dreamcast")
+        assertTrue(FirstRunAutoSetup.shouldOfferPostScanEmulatorCatalog(scanned, emptySet()))
+        assertTrue(
+            FirstRunAutoSetup.shouldOfferPostScanEmulatorCatalog(scanned, setOf("org.dolphinemu.dolphinemu")),
+        )
+        assertFalse(
+            FirstRunAutoSetup.shouldOfferPostScanEmulatorCatalog(scanned, setOf("org.ppsspp.ppsspp")),
+        )
+        assertFalse(
+            FirstRunAutoSetup.shouldOfferPostScanEmulatorCatalog(scanned, setOf("com.retroarch.aarch64")),
+        )
+        assertFalse(FirstRunAutoSetup.shouldOfferPostScanEmulatorCatalog(emptySet(), emptySet()))
+    }
+
+    @Test
+    fun onb18_failureFirstEmulatorLinkProbeFlagsBrokenLinksAndOfflineWithoutOpeningDeadPage() {
+        // INV-ONB-18: Runtime probe distinguishes reachable pages/WAF/redirects from 404/410 dead links and offline.
+        assertEquals(
+            OfficialPageReachability.OfflineOrUnreachable,
+            classifyOfficialPageResult(HttpsResult.Failed(Failure.Unresolved, "UnknownHostException")),
+        )
+        assertEquals(
+            OfficialPageReachability.OfflineOrUnreachable,
+            classifyOfficialPageResult(HttpsResult.Failed(Failure.Timeout, "SocketTimeoutException")),
+        )
+        assertEquals(
+            OfficialPageReachability.Reachable,
+            classifyOfficialPageResult(HttpsResult.Failed(Failure.TooLarge, "BodyTooLarge")),
+        )
+        assertEquals(
+            OfficialPageReachability.OfflineOrUnreachable,
+            classifyOfficialPageResult(HttpsResult.Refused(Refusal.Destination)),
+        )
+        assertEquals(
+            OfficialPageReachability.Reachable,
+            classifyOfficialPageResult(HttpsResult.Paused(12345L)),
+        )
     }
 }

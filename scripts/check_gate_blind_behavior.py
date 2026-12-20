@@ -839,7 +839,7 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
          "newDecoderOnSameSide", "closingDuringDigitalLoad", "pausedClockDoesNotAdvance"],
         exact=MUSIC_WATCH_REPLAYS,
     )
-    fa_app += _verify_junit_receipt(ONB_JUNIT_XML, [f"onb{i:02d}_" for i in range(1, 15)])
+    fa_app += _verify_junit_receipt(ONB_JUNIT_XML, [f"onb{i:02d}_" for i in range(1, 19)])
     fa_persist = _verify_junit_receipt(FA_PERSIST_JUNIT_XML, ["fa01_", "fa02_"])
     fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_", "fd09_"])
     fa_bbs_android = _verify_junit_receipt(FA_BBS_ANDROID_JUNIT_XML, ["fd10_"])
@@ -863,6 +863,16 @@ def verify_onboarding_surface_invariants() -> None:
         raise AssertionError("INV-ONB-07 violation: recovery_starting_title must use 'GoldenAge Retro' casing")
     if 'name="view_active_emulator_hint"' not in strings_xml:
         raise AssertionError("INV-ONB-14 violation: view_active_emulator_hint string missing from strings.xml")
+    quick_scan_xml = (ROOT / "app/src/main/res/values/resources-quick-scan.xml").read_text(encoding="utf-8")
+    if 'name="quick_scan_art_title"' not in quick_scan_xml:
+        raise AssertionError("INV-ONB-15 violation: quick_scan_art_title missing from resources-quick-scan.xml")
+    first_run_kt = (
+        ROOT / "app/src/main/java/com/goldenageretro/launcher/setup/FirstRunAutoSetup.kt"
+    ).read_text(encoding="utf-8")
+    if "SMALL_LIBRARY_PRESELECT_MAX" not in first_run_kt or "pendingArtOffer" not in first_run_kt:
+        raise AssertionError("INV-ONB-15 violation: FirstRunAutoSetup must expose explicit platform picker offer")
+    import check_emulator_catalog_links
+    check_emulator_catalog_links.verify_offline()
 
 
 def main(argv: list[str] | None = None) -> int:

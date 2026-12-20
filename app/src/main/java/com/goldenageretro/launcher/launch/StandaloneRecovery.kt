@@ -25,6 +25,8 @@ import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.OwnedAction
 import com.goldenageretro.launcher.OwnedRow
 import com.goldenageretro.launcher.R
+import com.goldenageretro.launcher.apps.ObservePackageChanges
+import com.goldenageretro.launcher.setup.FirstRunAutoSetup
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -44,6 +46,7 @@ internal fun StandaloneRecovery(theme: Theme, system: String, rendered: Any, ref
     var saving by remember(system, rendered) { mutableStateOf(false) }
     var said by remember(system, rendered) { mutableStateOf<Int?>(null) }
     var readFailed by remember(system, rendered) { mutableStateOf(false) }
+    ObservePackageChanges { refresh(rendered) }
     val editions by produceState<InstalledEditionNotes.Read>(InstalledEditionNotes.Read.Loading, system, rendered) {
         value = withContext(Dispatchers.IO) { InstalledEditionNotes.read(context, system) }
     }
@@ -59,6 +62,10 @@ internal fun StandaloneRecovery(theme: Theme, system: String, rendered: Any, ref
     }
     Copy(stringResource(R.string.emulator_setup_optional), theme, MetricRole.CAPTION, ColorRole.MUTED)
     if (!picking) {
+        OwnedAction(stringResource(R.string.emulator_setup_get_emulators), theme, rendered, primary = true,
+            compact = true) {
+            FirstRunAutoSetup.openEmulatorCatalogForPlatforms(setOf(system))
+        }
         OwnedAction(stringResource(R.string.emulator_setup_add), theme, rendered, compact = true) {
             readFailed = false
             picking = true

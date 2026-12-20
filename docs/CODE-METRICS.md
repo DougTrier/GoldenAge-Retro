@@ -1,13 +1,13 @@
 # Code Metrics
 
-Updated: 2026-12-20 (Version 1.34.1.7 · build 51; generated via `scripts/generate_code_metrics.py`)
+Updated: 2026-12-20 (Version 1.34.1.8 · build 52; generated via `scripts/generate_code_metrics.py`)
 
-**Application source: 318,992 lines.**
+**Application source: 319,612 lines.**
 
 | Language | Lines | Percentage |
 | --- | ---: | ---: |
-| Kotlin | 309,549 | 97.04% |
-| XML | 7,225 | 2.26% |
+| Kotlin | 310,146 | 97.04% |
+| XML | 7,248 | 2.27% |
 | JavaScript | 1,586 | 0.50% |
 | CSS | 533 | 0.17% |
 | HTML | 99 | 0.03% |
@@ -34,22 +34,22 @@ The public generator preserves these historical totals. Reconstructing the attri
 
 ## Structure and scale
 
-Deterministic structural counts generated directly from tracked public source for Version 1.34.1.7 (build 51). Every figure below is reproducible by running `python scripts/generate_code_metrics.py` on a clean checkout. Not a behaviour, quality, compatibility or release-readiness certificate.
+Deterministic structural counts generated directly from tracked public source for Version 1.34.1.8 (build 52). Every figure below is reproducible by running `python scripts/generate_code_metrics.py` on a clean checkout. Not a behaviour, quality, compatibility or release-readiness certificate.
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
-| Source | Production source | 1,694 files, 318,992 lines | Tracked first-party `main`/`debug`/`release` |
-| Source | Public test source | 1,839 files, 361,667 lines | JVM 560, Android 1,279 |
+| Source | Production source | 1,695 files, 319,612 lines | Tracked first-party `main`/`debug`/`release` |
+| Source | Public test source | 1,839 files, 361,799 lines | JVM 560, Android 1,279 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped (`tools/`) |
 | Source | Test-to-production ratio | 1.13x | Public test lines / first-party production lines |
-| Kotlin | Named declarations | 4,197 classes, 1,784 objects, 523 interfaces | Anonymous objects excluded |
-| Kotlin | Composable functions | 1,395 | `@Composable` annotations in production Kotlin |
+| Kotlin | Named declarations | 4,200 classes, 1,784 objects, 523 interfaces | Anonymous objects excluded |
+| Kotlin | Composable functions | 1,396 | `@Composable` annotations in production Kotlin |
 | Modules | Gradle modules | 12 total | 9 first-party, 1 source-derived (`:core:sqlite`), 2 diagnostic |
 | Modules | Android-kind modules | 6 | Production Android modules (`com.android.*` plugins) |
 | Persistence | Room database | version 74 | `StoreDatabase`; 143 `@Entity`, 1 `@Dao`, 74 exported schemas |
 | Persistence | Registered migrations | 73 | Explicit `Migration(...)` definitions in `core/persistence` |
 | Invariants | Publicly referenced invariants | 689 unique IDs | Indexed with clickable file links in [docs/INVARIANTS.md](INVARIANTS.md) |
-| Tests | Public declared `@Test` methods | 12,341 total | JVM 4,443 (run in CI; ~30 environment-gated `assumeTrue` skips), Android 7,898 (CI runs an API 34 emulator smoke subset) |
+| Tests | Public declared `@Test` methods | 12,345 total | JVM 4,447 (run in CI; ~30 environment-gated `assumeTrue` skips), Android 7,898 (CI runs an API 34 emulator smoke subset) |
 | Tests | Security & attack subsets | 862 security, 50 attack/abuse | Overlap with public declared tests [1] |
 | Platform | Android API range | API 30..37 | `minSdk`..`targetSdk` declared in `app/build.gradle.kts` |
 | Platform | Platform table | 138 entries | Distinct literal IDs ([table](critical/PLATFORM-TABLE.md)) |

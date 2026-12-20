@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.Action
+import com.goldenageretro.launcher.BuildConfig
 import com.goldenageretro.launcher.CompanionLaunches
 import com.goldenageretro.launcher.Copy
 import com.goldenageretro.launcher.LocalPrimary
@@ -73,6 +74,7 @@ import com.goldenageretro.launcher.apps.obtainiumStatusText
 import com.goldenageretro.launcher.elementShape
 import com.goldenageretro.launcher.fadeWhenMoreBelow
 import com.goldenageretro.launcher.ink
+import com.goldenageretro.launcher.launch.EmulatorRoutes
 import com.goldenageretro.launcher.update.DeviceSetupStore
 import com.goldenageretro.launcher.update.EmulatorDownloadProgress
 import com.goldenageretro.launcher.update.EmulatorInstallChannel
@@ -82,6 +84,12 @@ import com.goldenageretro.launcher.update.EmulatorReleaseEntry
 import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
 import com.goldenageretro.launcher.update.GithubReleaseFetchResult
 import com.goldenageretro.launcher.update.ObtainiumPackExporter
+import com.goldenageretro.security.http.BodyRole
+import com.goldenageretro.security.http.BoundedHttps
+import com.goldenageretro.security.http.Failure
+import com.goldenageretro.security.http.HttpsRequest
+import com.goldenageretro.security.http.HttpsResult
+import com.goldenageretro.security.http.HttpsTarget
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -123,6 +131,7 @@ internal fun GetMoreEmulatorsDialog(
     installedPackages: Set<String>,
     onInstalledChanged: () -> Unit,
     onDismiss: () -> Unit,
+    scannedPlatforms: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
     val resources by rememberUpdatedState(LocalResources.current)
@@ -138,8 +147,13 @@ internal fun GetMoreEmulatorsDialog(
     var busyId by remember { mutableStateOf<String?>(null) }
     var filterName by rememberSaveable { mutableStateOf(GetMoreFilter.NOT_INSTALLED.name) }
     val filter = GetMoreFilter.entries.firstOrNull { it.name == filterName } ?: GetMoreFilter.NOT_INSTALLED
+    var showAllPlatforms by rememberSaveable { mutableStateOf(false) }
+    val activeScannedPlatforms = if (showAllPlatforms) emptySet() else scannedPlatforms
     var status by remember { mutableStateOf("") }
     val catalogEntryIds = remember { EmulatorUpdateCatalog.ENTRIES.map { it.id }.toSet() }
+
+    // Automatically re-detect newly installed emulators the moment the user returns to this dialog.
+    ObservePackageChanges { installedChanged() }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(installEvent, lifecycle, activity, context) {
@@ -232,19 +246,42 @@ internal fun GetMoreEmulatorsDialog(
                 status = ""
             },
             onExport = ::exportOrGetObtainium, onEntry = ::handleEntry, onDismiss = onDismiss,
+            scannedPlatforms = activeScannedPlatforms,
+            hasScannedPlatforms = scannedPlatforms.isNotEmpty(),
+            showingAllPlatforms = showAllPlatforms,
+            onToggleShowAllPlatforms = { showAllPlatforms = !showAllPlatforms },
         )
     }
 }
 
-internal fun emulatorCatalogEntries(installed: Set<String>): Map<GetMoreFilter, List<EmulatorReleaseEntry>> {
-    val all = EmulatorUpdateCatalog.ENTRIES.sortedWith(
+/**
+ * INV-ONB-16: Filters the catalog to only emulators covering [scannedPlatforms] (when provided) and
+ * ranks highest-value multi-system starters first (RetroArch #1, then recommended/starter standalones,
+ * then direct GitHub APK releases), with already-installed emulators kept clearly marked below.
+ */
+internal fun emulatorCatalogEntries(
+    installed: Set<String>,
+    scannedPlatforms: Set<String> = emptySet(),
+): Map<GetMoreFilter, List<EmulatorReleaseEntry>> {
+    val pool = if (scannedPlatforms.isEmpty()) {
+        EmulatorUpdateCatalog.ENTRIES
+    } else {
+        EmulatorUpdateCatalog.ENTRIES.filter { entry ->
+            EmulatorRoutes.supportedPlatformsForPackage(entry.packageName).any { it in scannedPlatforms }
+        }.ifEmpty { EmulatorUpdateCatalog.ENTRIES }
+    }
+    val all = pool.sortedWith(
         compareBy<EmulatorReleaseEntry> { it.packageName in installed }
+            .thenByDescending { it.id == "retroarch" }
+            .thenByDescending { it.starterPack || EmulatorRoutes.isRecommendedPackage(it.packageName) }
             .thenByDescending { it.releaseApiUrl != null }
             .thenBy { it.label.lowercase() },
     )
     val available = all.filterNot { it.packageName in installed }
     val obtainium = all.filter { it.obtainiumSourceUrl != null }.sortedWith(
-        compareBy<EmulatorReleaseEntry> { it.packageName in installed }.thenBy { it.label.lowercase() },
+        compareBy<EmulatorReleaseEntry> { it.packageName in installed }
+            .thenByDescending { it.starterPack || EmulatorRoutes.isRecommendedPackage(it.packageName) }
+            .thenBy { it.label.lowercase() },
     )
     return mapOf(
         GetMoreFilter.NOT_INSTALLED to available,
@@ -252,6 +289,22 @@ internal fun emulatorCatalogEntries(installed: Set<String>): Map<GetMoreFilter, 
         GetMoreFilter.ALL to all,
         GetMoreFilter.OBTAINIUM to obtainium,
     )
+}
+
+/** Failure-first classification of an official emulator download page probe (INV-ONB-18). */
+internal enum class OfficialPageReachability { Reachable, BrokenLink, OfflineOrUnreachable }
+
+internal fun classifyOfficialPageResult(result: HttpsResult): OfficialPageReachability = when (result) {
+    is HttpsResult.Answered -> when {
+        result.status == 404 || result.status == 410 -> OfficialPageReachability.BrokenLink
+        result.status in 200..299 || result.status == 403 || result.status == 416 ->
+            OfficialPageReachability.Reachable
+        else -> OfficialPageReachability.OfflineOrUnreachable
+    }
+    is HttpsResult.Redirected, is HttpsResult.Throttled, is HttpsResult.Paused -> OfficialPageReachability.Reachable
+    is HttpsResult.Failed -> if (result.failure == Failure.TooLarge) OfficialPageReachability.Reachable
+        else OfficialPageReachability.OfflineOrUnreachable
+    is HttpsResult.Refused -> OfficialPageReachability.OfflineOrUnreachable
 }
 
 /**
@@ -273,8 +326,14 @@ internal fun GetMoreCatalog(
     onExport: () -> Unit,
     onEntry: (EmulatorReleaseEntry) -> Unit,
     onDismiss: () -> Unit,
+    scannedPlatforms: Set<String> = emptySet(),
+    hasScannedPlatforms: Boolean = false,
+    showingAllPlatforms: Boolean = false,
+    onToggleShowAllPlatforms: (() -> Unit)? = null,
 ) {
-    val groups = remember(installedPackages) { emulatorCatalogEntries(installedPackages) }
+    val groups = remember(installedPackages, scannedPlatforms) {
+        emulatorCatalogEntries(installedPackages, scannedPlatforms)
+    }
     val visible = groups.getValue(filter)
     val obtainium = filter == GetMoreFilter.OBTAINIUM
     val busy = busyId != null || exporting || progress != null
@@ -331,6 +390,20 @@ internal fun GetMoreCatalog(
                                     else R.string.emulator_catalog_get_obtainium
                                 Action(stringResource(label), theme, compact = true, action = onExport)
                             }
+                            if (hasScannedPlatforms && onToggleShowAllPlatforms != null) {
+                                val scopeLabel = if (showingAllPlatforms) R.string.emulator_catalog_only_my_platforms
+                                    else R.string.emulator_catalog_show_all_platforms
+                                Action(stringResource(scopeLabel), theme, compact = true,
+                                    action = onToggleShowAllPlatforms)
+                            }
+                        }
+                    }
+                    if (scannedPlatforms.isNotEmpty() && progress == null && status.isEmpty()) {
+                        item(key = "catalog-platform-scope") {
+                            Copy(
+                                stringResource(R.string.emulator_catalog_for_your_games, scannedPlatforms.size),
+                                theme, MetricRole.CAPTION, ColorRole.ACCENT, scale = 0.9f,
+                            )
                         }
                     }
                     if (progress == null && status.isEmpty()) {
@@ -461,6 +534,28 @@ private suspend fun runDirectInstallOrPage(
     val pageUrl = entry.officialPageUrl
     if (!pageUrl.startsWith("https://")) {
         return resources().getString(R.string.emulator_catalog_page_failed, entry.label)
+    }
+    // INV-ONB-18: Failure-first bounded reachability check before opening external download links.
+    val target = HttpsTarget.parse(pageUrl)
+        ?: return resources().getString(R.string.emulator_catalog_page_failed, entry.label)
+    val reachability = withContext(Dispatchers.IO) {
+        val probe = BoundedHttps().download(
+            HttpsRequest(
+                target = target,
+                role = BodyRole.Api,
+                userAgent = "GoldenageRetro/${BuildConfig.VERSION_NAME}",
+                header = "Range" to "bytes=0-1023",
+            ),
+            64L * 1024,
+        ) { _, _ -> }
+        classifyOfficialPageResult(probe)
+    }
+    when (reachability) {
+        OfficialPageReachability.BrokenLink ->
+            return resources().getString(R.string.emulator_catalog_link_broken, entry.label)
+        OfficialPageReachability.OfflineOrUnreachable ->
+            return resources().getString(R.string.emulator_catalog_offline, entry.label)
+        OfficialPageReachability.Reachable -> Unit
     }
     val view = Intent(Intent.ACTION_VIEW, pageUrl.toUri())
         .addCategory(Intent.CATEGORY_BROWSABLE)

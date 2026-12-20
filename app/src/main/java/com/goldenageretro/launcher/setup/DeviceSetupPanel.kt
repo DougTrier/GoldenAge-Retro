@@ -109,6 +109,8 @@ import com.goldenageretro.launcher.update.EmulatorUpdateCatalog
 import com.goldenageretro.launcher.update.MAX_HANDLED_PROFILES
 import com.goldenageretro.launcher.update.OnboardingStatus
 import com.goldenageretro.launcher.update.SetupResumeCheckpoint
+import com.goldenageretro.persistence.LibraryBrowseScope
+import com.goldenageretro.persistence.LibraryShelf
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
@@ -245,6 +247,7 @@ internal fun DeviceSetupPanel(
     val choice = ControllerLayoutChoice(savedLayout, controller?.match)
     val selectedLayout = choice.layout
     var installedCatalogPackages by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var scannedLibraryPlatforms by remember { mutableStateOf<Set<String>>(emptySet()) }
     var discovered by remember { mutableStateOf<List<SetupProfileTarget>?>(null) }
     val profileTargets = remember(discovered) { discovered.orEmpty().map { it.spec } }
     val controlTargetIndex = discovered?.let { nextSetupProfile(it, handled.orEmpty()) } ?: resumeIndex
@@ -264,6 +267,7 @@ internal fun DeviceSetupPanel(
             EmulatorUpdateCatalog.ENTRIES.filter { isPackageInstalled(context, it.packageName) }
                 .map { it.packageName }.toSet()
         }
+        scannedLibraryPlatforms = withContext(Dispatchers.IO) { loadScannedRomPlatforms(context) }
         val found = withContext(Dispatchers.IO) { discoverSetupProfiles(context) }
         // Seed a legacy numeric checkpoint once. Further refreshes follow the same installation.
         if (handled == null) handled = restoredSetupProfiles(initialCheckpoint, found)
@@ -320,6 +324,7 @@ internal fun DeviceSetupPanel(
                 showGetMoreModal = false
                 packageRefreshTick++
             },
+            scannedPlatforms = scannedLibraryPlatforms,
         )
     }
 
@@ -1378,8 +1383,16 @@ internal fun reapplyControllerProfiles(
     return if (missingPad > 0) "$summary $padHelp" else summary
 }
 
-private fun isPackageInstalled(context: Context, packageName: String): Boolean = try {
+internal fun isPackageInstalled(context: Context, packageName: String): Boolean = try {
     context.packageManager.getPackageInfo(packageName, 0).applicationInfo?.enabled == true
 } catch (_: PackageManager.NameNotFoundException) {
     false
+}
+
+private suspend fun loadScannedRomPlatforms(context: Context): Set<String> = try {
+    FirstRunAutoSetup.scannedRomPlatforms(
+        LibraryShelf.every(context, LibraryBrowseScope.LIBRARY_VISIBLE, null),
+    )
+} catch (_: RuntimeException) {
+    emptySet()
 }

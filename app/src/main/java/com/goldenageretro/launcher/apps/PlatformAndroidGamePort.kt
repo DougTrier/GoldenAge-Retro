@@ -168,6 +168,7 @@ internal val EXCLUDED_AUTO_ANDROID_GAME_PACKAGES: Set<String> = setOf(
     "com.rd.beacon",
     "com.resetcollection.app",
     "com.proudpixel.consolelauncher",
+    "net.kdt.pojavlaunch",
     "com.mixplorer",
     "com.mixplorer.beta",
     "com.mixplorer.silver",

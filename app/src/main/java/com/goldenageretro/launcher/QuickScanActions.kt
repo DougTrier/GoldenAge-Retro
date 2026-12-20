@@ -23,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -40,13 +39,11 @@ import com.goldenageretro.launcher.apps.focusIfPossible
 import com.goldenageretro.launcher.art.FreeArtBatch
 import com.goldenageretro.launcher.setup.DetectedFolderCandidate
 import com.goldenageretro.launcher.setup.DeviceStorageProbe
-import com.goldenageretro.persistence.LibraryBrowseScope
-import com.goldenageretro.persistence.LibraryShelf
+import com.goldenageretro.launcher.setup.FirstRunAutoSetup
 import com.goldenageretro.theme.ColorRole
 import com.goldenageretro.theme.MetricRole
 import com.goldenageretro.theme.Theme
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -70,7 +67,6 @@ internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () 
     val owner = scan.owner
     val primaryScanFocus = remember { FocusRequester() }
     val freeArt by FreeArtBatch.progress.collectAsState()
-    val scope = rememberCoroutineScope()
     var artOfferDismissed by rememberSaveable { mutableStateOf(false) }
     val showPostScanFreeArt = shouldOfferQuickScanFreeArt(
         scanToken = plan.token,
@@ -156,16 +152,10 @@ internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () 
                             }
                         }
                         if (showPostScanFreeArt) {
-                            val allLabel = stringResource(R.string.browser_all_platforms)
-                            // INV-ONB-05: 1-tap non-blocking background Free Box Art (Libretro) after first scan.
+                            // INV-ONB-05 / INV-ONB-15: Open platform-selectable Free Box Art (Libretro) picker.
                             Action(stringResource(R.string.quick_scan_fetch_free_art), theme, primary = true) {
                                 artOfferDismissed = true
-                                scope.launch(Dispatchers.IO) {
-                                    val games = try {
-                                        LibraryShelf.every(context, LibraryBrowseScope.LIBRARY_VISIBLE, null)
-                                    } catch (_: RuntimeException) { emptyList() }
-                                    if (games.isNotEmpty()) FreeArtBatch.start(context, games, allLabel)
-                                }
+                                FirstRunAutoSetup.openArtPickerNow(context)
                             }
                         }
                         val checkFolders = retry != null || plan.token != null || drives.isEmpty()

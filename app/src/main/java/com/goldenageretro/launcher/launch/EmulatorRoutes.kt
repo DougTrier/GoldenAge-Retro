@@ -436,6 +436,14 @@ internal object EmulatorRoutes {
 
     fun isRecommendedRoute(routeId: String): Boolean = routeId in RECOMMENDED_ROUTE_IDS
 
+    /** True when [packageName] owns at least one mainline recommended standalone route (INV-ONB-16). */
+    fun isRecommendedPackage(packageName: String): Boolean =
+        ALL.any { it.packageName == packageName && it.id in RECOMMENDED_ROUTE_IDS }
+
+    /** Canonical platform IDs supported by [packageName] across all catalog routes (INV-ONB-16). */
+    fun supportedPlatformsForPackage(packageName: String): Set<String> =
+        ALL.filter { it.packageName == packageName }.flatMapTo(LinkedHashSet()) { it.systems }
+
     fun installedSystem(context: android.content.Context, system: String): List<EmulatorRoute> {
         val availability = EmulatorAvailability(context)
         return forSystem(system).filter { BorrowedEmulatorPackages.allows(context, it) }.map {
