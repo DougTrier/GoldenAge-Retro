@@ -21,7 +21,7 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 
 **Published download: Version 1.34.1.6 · build 50** · Android 11 or later (API 30+) · Signed APK (`38.6 MiB`)
 
-**Current source: Version 1.34.1.6 · build 50.** See the [build 50 source notes](docs/releases/build50.md) for The Hop mechanical interlocks, button sync fixes, and Discovery external link routing.
+**Current source: Version 1.34.1.7 · build 51.** See the [build 51 source notes](docs/releases/build51.md) for Operation Fast Setup (Waves 1–3): calm startup splash, 1-button gamepad QuickScan, Card #1 focus handoff, hands-free Free Box Art, all-system 1-tap starter defaults, and Dolphin dev-build controller setup.
 
 1. Download the **[signed APK][apk]** directly on your handheld, or copy it over from a computer (also listed on the [GitHub release page][release] with its [SHA-256 checksum][checksum]).
 2. Open the APK from **Downloads** and allow your browser or file manager to install unknown apps if Android asks.

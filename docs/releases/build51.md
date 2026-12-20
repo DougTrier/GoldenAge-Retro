@@ -1,0 +1,10 @@
+# GoldenAge Retro 1.34.1.7 · build 51
+
+## Operation Fast Setup (frictionless first-time onboarding)
+
+- **Calm branded cold boot & 1-button gamepad setup:** Cold launch displays a calm branded GoldenAge Retro startup splash instead of flashing the recovery screen (`INV-ONB-07`), pre-focuses `Scan "ROMs"` with the real detected folder name (`INV-ONB-04`, `INV-ONB-08`, `INV-ONB-12`), prioritizes populated removable microSD ROM folders over empty Internal Storage fallbacks (`INV-ONB-13`), and automatically opens the Library scrolled and focused directly on Card `#1` the moment the first scan finishes (`INV-ONB-09`, `INV-ONB-12`).
+- **Hands-free Free Box Art & zero-picker starter launches:** Completing the first full ROM scan automatically kicks off background zero-account Libretro Free Box Art once (`INV-ONB-05`, `INV-ONB-10`). Mainline standalone emulators across GameCube/Wii, PSP, PS1, PS2, Dreamcast, N64, DS, and 3DS auto-default for 1-tap launch when no user preference is saved yet (`INV-ONB-10`, `INV-ONB-14`), while displaying the active emulator right above **Play** (`<Emulator> · X to switch`) so players can override per-game or per-system anytime via **Play with…** (`X`).
+- **Dolphin dev-build 1-tap controller setup:** Fixed `EmulatorMappingProfiles.canRequestControllerTree` to accept official modern Dolphin dev/beta version suffixes (`YYMM-NNN`, such as `2609-81`) while continuing to reject pre-`2512` builds and custom forks (`INV-ONB-11`).
+- **Dual-screen Back/B, modal focus & cleaner Android game list:** Pressing Back/B on dual-screen handhelds dismisses the bottom Game Details sheet instead of exiting `MainActivity` (`INV-ONB-01`), modals pre-focus their primary action instead of `Close` (`INV-ONB-02`), competing home launchers and file managers are excluded from automatic Android game discovery while preserving manual additions (`INV-ONB-03`), and app title/card formatting uses consistent `GoldenAge Retro` casing (`INV-ONB-06`).
+
+[Install GoldenAge Retro](../../README.md#install)

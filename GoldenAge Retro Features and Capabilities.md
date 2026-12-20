@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.34.1.6 · build 50**. The [release notes](docs/releases/v1.34.1.6.md) identify the signed APK, checksum and release checks.
 
-**Current source: Version 1.34.1.6 · build 50.** See the [build 50 source notes](docs/releases/build50.md) for The Hop mechanical interlocks, button sync fixes, and Discovery external link routing.
+**Current source: Version 1.34.1.7 · build 51.** See the [build 51 source notes](docs/releases/build51.md) for Operation Fast Setup (Waves 1–3): calm startup splash, 1-button gamepad QuickScan, Card #1 focus handoff, hands-free Free Box Art, all-system 1-tap starter defaults, and Dolphin dev-build controller setup.
 
 ## Explore the features
 

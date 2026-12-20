@@ -1,6 +1,6 @@
 # Code Metrics
 
-Updated: 2026-12-20 (Version 1.34.1.6 · build 50; generated via `scripts/generate_code_metrics.py`)
+Updated: 2026-12-20 (Version 1.34.1.7 · build 51; generated via `scripts/generate_code_metrics.py`)
 
 **Application source: 318,929 lines.**
 
@@ -34,7 +34,7 @@ The public generator preserves these historical totals. Reconstructing the attri
 
 ## Structure and scale
 
-Deterministic structural counts generated directly from tracked public source for Version 1.34.1.6 (build 50). Every figure below is reproducible by running `python scripts/generate_code_metrics.py` on a clean checkout. Not a behaviour, quality, compatibility or release-readiness certificate.
+Deterministic structural counts generated directly from tracked public source for Version 1.34.1.7 (build 51). Every figure below is reproducible by running `python scripts/generate_code_metrics.py` on a clean checkout. Not a behaviour, quality, compatibility or release-readiness certificate.
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
