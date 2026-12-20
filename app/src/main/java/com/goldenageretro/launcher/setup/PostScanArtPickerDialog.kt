@@ -12,12 +12,14 @@ package com.goldenageretro.launcher.setup
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,11 +33,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -57,8 +64,8 @@ import java.text.NumberFormat
 
 /**
  * Explicit-consent post-scan platform picker for Free Box Art (INV-ONB-10 / INV-ONB-15).
- * Lets the user choose exact platforms and an optional storage cap before downloading any artwork,
- * protecting large libraries (e.g., 7,500 games) from unexpected storage usage.
+ * Uses slim, controller-focusable toggle chips inside a bounded height layout so even 20+ platforms
+ * and the bottom Download / Skip footer stay clearly visible on landscape handheld screens.
  */
 @Composable
 internal fun PostScanArtPickerDialog(
@@ -94,7 +101,7 @@ internal fun PostScanArtPickerDialog(
     Dialog(onDismissRequest = onSkip, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         RegisterLocalCompanionInput()
         LibraryDialogInput()
-        val shape = RoundedCornerShape(16.dp)
+        val shape = RoundedCornerShape(14.dp)
         val polished = rememberPolishedButtons() &&
             theme.elementValue(ThemeElement.DIALOG, ElementProperty.BORDER) == null
         val frame = if (polished) {
@@ -105,16 +112,36 @@ internal fun PostScanArtPickerDialog(
             Modifier.background(theme.ink(ColorRole.SURFACE), shape).border(1.dp, edge, shape)
         }
         Column(
-            Modifier.fillMaxWidth(0.90f).then(frame).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier.fillMaxWidth(0.92f).fillMaxHeight(0.90f).then(frame)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Copy(
-                stringResource(R.string.quick_scan_art_title),
-                theme,
-                color = ColorRole.ACCENT,
-                weight = 700,
-                maxLines = 1,
-            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Copy(
+                    stringResource(R.string.quick_scan_art_title),
+                    theme,
+                    color = ColorRole.ACCENT,
+                    weight = 700,
+                    maxLines = 1,
+                )
+                Copy(
+                    stringResource(
+                        R.string.quick_scan_art_selected_summary,
+                        numbers.format(selected.size),
+                        numbers.format(offer.platforms.size),
+                        numbers.format(selectedGameCount),
+                    ),
+                    theme,
+                    MetricRole.CAPTION,
+                    ColorRole.MUTED,
+                    scale = 0.85f,
+                    maxLines = 1,
+                )
+            }
             val subtitle = if (freeLabel != null) {
                 stringResource(
                     R.string.quick_scan_art_subtitle_space,
@@ -129,49 +156,40 @@ internal fun PostScanArtPickerDialog(
                     numbers.format(offer.platforms.size),
                 )
             }
-            Copy(subtitle, theme, MetricRole.CAPTION, ColorRole.TEXT, maxLines = 3)
+            Copy(subtitle, theme, MetricRole.CAPTION, ColorRole.TEXT, scale = 0.86f, maxLines = 2)
             if (offer.isLargeLibrary) {
                 Copy(
                     stringResource(R.string.quick_scan_art_large_library_note),
                     theme,
                     MetricRole.CAPTION,
                     ColorRole.MUTED,
-                    maxLines = 2,
+                    scale = 0.84f,
+                    maxLines = 1,
                 )
             }
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Action(
-                    stringResource(R.string.quick_scan_art_select_all),
-                    theme,
+                CompactChoiceChip(
+                    label = stringResource(R.string.quick_scan_art_select_all),
+                    theme = theme,
+                    checked = false,
                     modifier = Modifier.focusRequester(selectAllFocus),
-                    compact = true,
-                ) {
-                    selected = offer.platforms.mapTo(LinkedHashSet()) { it.platformId }
-                }
-                Action(stringResource(R.string.quick_scan_art_clear_all), theme, compact = true) {
-                    selected = emptySet()
-                }
-                Copy(
-                    stringResource(
-                        R.string.quick_scan_art_selected_summary,
-                        numbers.format(selected.size),
-                        numbers.format(offer.platforms.size),
-                        numbers.format(selectedGameCount),
-                    ),
-                    theme,
-                    MetricRole.CAPTION,
-                    ColorRole.MUTED,
-                    maxLines = 1,
+                    onClick = { selected = offer.platforms.mapTo(LinkedHashSet()) { it.platformId } },
+                )
+                CompactChoiceChip(
+                    label = stringResource(R.string.quick_scan_art_clear_all),
+                    theme = theme,
+                    checked = false,
+                    onClick = { selected = emptySet() },
                 )
             }
             FlowRow(
-                Modifier.fillMaxWidth().heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 for (platform in offer.platforms) {
                     val isChecked = platform.platformId in selected
@@ -181,61 +199,128 @@ internal fun PostScanArtPickerDialog(
                         platform.displayName,
                         numbers.format(platform.gameCount),
                     )
-                    Action(chipText, theme, primary = isChecked, compact = true) {
-                        selected = if (isChecked) selected - platform.platformId else selected + platform.platformId
-                    }
+                    CompactChoiceChip(
+                        label = chipText,
+                        theme = theme,
+                        checked = isChecked,
+                        onClick = {
+                            selected = if (isChecked) selected - platform.platformId else selected + platform.platformId
+                        },
+                    )
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Copy(
                     stringResource(R.string.quick_scan_art_cap_label),
                     theme,
                     MetricRole.CAPTION,
                     ColorRole.MUTED,
+                    scale = 0.84f,
                     maxLines = 1,
                 )
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    for (cap in FirstRunAutoSetup.ART_CAP_CHOICES) {
-                        val capLabel = cap?.let { Formatter.formatFileSize(context, it) }
-                            ?: stringResource(R.string.art_limit_none)
-                        Action(capLabel, theme, primary = chosenCap == cap, compact = true) {
-                            chosenCap = cap
-                        }
-                    }
-                }
-            }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (selected.isNotEmpty()) {
-                    Action(
-                        stringResource(
-                            R.string.quick_scan_art_download_selected,
-                            numbers.format(selectedGameCount),
-                        ),
-                        theme,
-                        modifier = Modifier.focusRequester(primaryFocus),
-                        primary = true,
-                    ) {
-                        onDownload(selected, chosenCap)
-                    }
-                } else {
-                    Copy(
-                        stringResource(R.string.quick_scan_art_pick_one),
-                        theme,
-                        MetricRole.CAPTION,
-                        ColorRole.MUTED,
-                        maxLines = 2,
+                for (cap in FirstRunAutoSetup.ART_CAP_CHOICES) {
+                    val capLabel = cap?.let { Formatter.formatFileSize(context, it) }
+                        ?: stringResource(R.string.art_limit_none)
+                    CompactChoiceChip(
+                        label = capLabel,
+                        theme = theme,
+                        checked = chosenCap == cap,
+                        onClick = { chosenCap = cap },
                     )
                 }
-                Action(stringResource(R.string.quick_scan_art_skip), theme, action = onSkip)
             }
+            PostScanArtFooter(
+                theme = theme,
+                selectedCount = selected.size,
+                selectedGameCount = selectedGameCount,
+                numbers = numbers,
+                primaryFocus = primaryFocus,
+                onDownload = { onDownload(selected, chosenCap) },
+                onSkip = onSkip,
+            )
         }
+    }
+}
+
+@Composable
+private fun PostScanArtFooter(
+    theme: Theme,
+    selectedCount: Int,
+    selectedGameCount: Int,
+    numbers: NumberFormat,
+    primaryFocus: FocusRequester,
+    onDownload: () -> Unit,
+    onSkip: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selectedCount > 0) {
+            Action(
+                stringResource(R.string.quick_scan_art_download_selected, numbers.format(selectedGameCount)),
+                theme,
+                modifier = Modifier.focusRequester(primaryFocus),
+                primary = true,
+                compact = true,
+                action = onDownload,
+            )
+        } else {
+            Copy(
+                stringResource(R.string.quick_scan_art_pick_one),
+                theme,
+                MetricRole.CAPTION,
+                ColorRole.MUTED,
+                scale = 0.86f,
+                maxLines = 1,
+            )
+        }
+        Action(stringResource(R.string.quick_scan_art_skip), theme, compact = true, action = onSkip)
+    }
+}
+
+@Composable
+private fun CompactChoiceChip(
+    label: String,
+    theme: Theme,
+    checked: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    val bg = if (checked) theme.ink(ColorRole.ACCENT) else theme.ink(ColorRole.INSET).copy(alpha = 0.88f)
+    val borderColor = when {
+        focused -> theme.ink(ColorRole.FOCUS)
+        checked -> theme.ink(ColorRole.ACCENT)
+        else -> theme.ink(ColorRole.ACCENT).copy(alpha = 0.45f)
+    }
+    val textColor = if (checked) ColorRole.SURFACE else ColorRole.TEXT
+    Box(
+        modifier
+            .clip(shape)
+            .onFocusChanged { focused = it.isFocused }
+            .semantics { selected = checked }
+            .clickable(role = Role.Checkbox, onClick = onClick)
+            .background(bg, shape)
+            .border(if (focused) 2.dp else 1.dp, borderColor, shape)
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Copy(
+            label,
+            theme,
+            MetricRole.CAPTION,
+            textColor,
+            weight = if (checked) 700 else 500,
+            scale = 0.84f,
+            maxLines = 1,
+        )
     }
 }

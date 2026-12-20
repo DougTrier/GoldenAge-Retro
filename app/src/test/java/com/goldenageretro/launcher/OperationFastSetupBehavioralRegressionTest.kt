@@ -607,6 +607,15 @@ class OperationFastSetupBehavioralRegressionTest {
         assertEquals(1, pspOnly.size)
         assertEquals("psp", pspOnly.single().platformId)
         assertTrue(FirstRunAutoSetup.filterGamesForSelectedPlatforms(huge, emptySet()).isEmpty())
+
+        // Layout clipping regression guard: platform checklist must use flex weight inside bounded height
+        // so Download Art and Skip for now footer actions always stay visible on landscape handhelds.
+        val dialogSrc = SourceRule.structural(
+            "src/main/java/com/goldenageretro/launcher/setup/PostScanArtPickerDialog.kt",
+            rule = "PostScanArtPickerDialog keeps footer buttons visible on compact landscape screens",
+        )
+        assertTrue("Dialog must bound height", dialogSrc.contains("fillMaxHeight("))
+        assertTrue("Platform list must flex with weight(1f)", dialogSrc.contains(".weight(1f"))
     }
 
     @Test
