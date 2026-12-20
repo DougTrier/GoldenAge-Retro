@@ -57,7 +57,7 @@ def line_count(path: Path) -> int:
 def _tracked_files(root: Path) -> set[str] | None:
     try:
         out = subprocess.check_output(
-            ["git", "-C", str(root), "ls-files", "-z"],
+            ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
             stderr=subprocess.DEVNULL,
         )
         return {name for name in out.decode("utf-8", "replace").split("\0") if name}

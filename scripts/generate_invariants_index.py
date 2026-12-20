@@ -345,7 +345,7 @@ def is_test_path(rel_path: str) -> bool:
 def _iter_repo_files(root: Path) -> list[Path]:
     try:
         out = subprocess.check_output(
-            ["git", "-C", str(root), "ls-files", "-z"],
+            ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
             stderr=subprocess.DEVNULL,
         )
         paths = [root / name for name in out.decode("utf-8", "replace").split("\0") if name]
