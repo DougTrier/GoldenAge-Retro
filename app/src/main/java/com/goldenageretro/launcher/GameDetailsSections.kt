@@ -761,12 +761,19 @@ internal fun GameDetailsActionsFooter(
     onClose: () -> Unit,
     admitted: (Any) -> Boolean,
     onPlayPositioned: (LayoutCoordinates) -> Unit,
+    activeEmulatorLabel: String? = null,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (keptCopiesOffered && copyAndPlay && onLaunch != null) {
             GameCopyChoice(
                 theme, gameId, GameTitles.clean(game.title ?: ""), viewOccurrence, admitted,
                 andPlay = { onLaunch(host) },
+            )
+        }
+        activeEmulatorLabel?.takeIf { it.isNotBlank() }?.let { routeLabel ->
+            Copy(
+                stringResource(R.string.view_active_emulator_hint, routeLabel),
+                theme, MetricRole.CAPTION, ColorRole.MUTED, maxLines = 1,
             )
         }
         @Composable fun Play(modifier: Modifier) = PlayButton(

@@ -26,11 +26,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -86,9 +88,15 @@ internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () 
         retryPending = retry != null,
         pickActive = plan.pick != null,
     )
-    // INV-ONB-08: Pre-focus the primary Scan CTA on fresh launch so pressing A starts setup in 1 click.
-    LaunchedEffect(autoFocusScanCta, drives.size) {
-        if (autoFocusScanCta) focusIfPossible(primaryScanFocus)
+    // INV-ONB-08 / INV-ONB-12: Wait for layout and re-assert focus when entering gamepad input mode so
+    // pressing A on fresh launch reliably starts Scan "ROMs" instead of activating a background card.
+    val inputMode = LocalInputModeManager.current.inputMode
+    LaunchedEffect(autoFocusScanCta, drives.size, inputMode) {
+        if (autoFocusScanCta) {
+            withFrameNanos { }
+            withFrameNanos { }
+            focusIfPossible(primaryScanFocus)
+        }
     }
     // Leave room for the entire first row under the pinned search header at large text sizes.
     val largeText = with(LocalDensity.current) { theme.metric(MetricRole.CAPTION).sp.toDp() >= 20.dp }

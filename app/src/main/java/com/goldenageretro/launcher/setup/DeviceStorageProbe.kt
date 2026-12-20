@@ -30,6 +30,7 @@ data class DetectedFolderCandidate(
     val volumeId: String,
     val relativePath: String,
     val isPrimaryDrive: Boolean,
+    val hasVerifiedFiles: Boolean = false,
 ) {
     val displayPath: String get() = "$driveLabel / $relativePath"
     val documentId: String get() = DeviceStorageProbe.buildExternalDocumentId(volumeId, relativePath)
@@ -80,8 +81,20 @@ internal object DeviceStorageProbe {
 
     /** Picker hints only. Never enumerate files or look for BIOS, artwork or keys during Library startup. */
     fun gameHints(context: Context): List<DetectedFolderCandidate> =
-        drives(context, mountedOnly = true).mapNotNull(::gameHint).distinctBy { it.volumeId.lowercase() }
-            .sortedByDescending { it.isPrimaryDrive }
+        sortGameHintsForQuickScan(
+            drives(context, mountedOnly = true).mapNotNull(::gameHint).distinctBy { it.volumeId.lowercase() },
+        )
+
+    /**
+     * INV-ONB-13: Prioritize drives with a verified non-empty ROM folder so a populated microSD card
+     * automatically beats an empty Internal Storage fallback on handhelds.
+     */
+    internal fun sortGameHintsForQuickScan(
+        candidates: List<DetectedFolderCandidate>,
+    ): List<DetectedFolderCandidate> = candidates.sortedWith(
+        compareByDescending<DetectedFolderCandidate> { it.hasVerifiedFiles }
+            .thenByDescending { it.isPrimaryDrive },
+    )
 
     internal fun gameHint(drive: DetectedDrive): DetectedFolderCandidate? {
         if (!drive.volumeId.matches(Regex("[a-zA-Z0-9_-]+")) ||
@@ -101,7 +114,9 @@ internal object DeviceStorageProbe {
             try { !dir.list().isNullOrEmpty() } catch (_: SecurityException) { false }
         }
         val hint = nonEmpty?.first ?: existing.firstOrNull()?.first ?: "Games"
-        return DetectedFolderCandidate(drive.label, drive.volumeId, hint, drive.isPrimary)
+        return DetectedFolderCandidate(
+            drive.label, drive.volumeId, hint, drive.isPrimary, hasVerifiedFiles = nonEmpty != null,
+        )
     }
 
     private fun drives(context: Context, mountedOnly: Boolean = false): List<DetectedDrive> {

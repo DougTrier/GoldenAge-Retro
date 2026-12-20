@@ -140,6 +140,12 @@ internal object ControlsGuidance {
         val read = GameLauncher.open(context).use { it.readOptions(LaunchTarget(gameId, platformId)) }
         return (read as? OptionsOutcome.Ready)?.choices?.directPlayOption?.packageName
     }
+
+    /** Display label of the direct-play route shown on the game card footer (INV-ONB-14). */
+    suspend fun emulatorLabelOf(context: Context, gameId: String, platformId: String): String? {
+        val read = GameLauncher.open(context).use { it.readOptions(LaunchTarget(gameId, platformId)) }
+        return (read as? OptionsOutcome.Ready)?.choices?.directPlayOption?.label
+    }
 }
 
 /**

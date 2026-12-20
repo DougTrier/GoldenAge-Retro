@@ -417,8 +417,22 @@ internal object EmulatorRoutes {
     fun forSystem(system: String): List<EmulatorRoute> = offered().filter { system in it.systems }
 
     /** Current-user package/activity resolution; callers already use the IO lane for package-manager reads. */
-    /** Mainline recommended standalone routes that auto-default over legacy/secondary forks (INV-ONB-10). */
-    private val RECOMMENDED_ROUTE_IDS: Set<String> = setOf("dolphin.autostart")
+    /**
+     * Mainline recommended standalone routes that auto-default over RetroArch cores or legacy forks
+     * when the player has not yet saved a preference (INV-ONB-10, INV-ONB-14).
+     * At most one route per system so automatic default resolution stays unambiguous, and always
+     * overridable per-game or per-system via Play with (X).
+     */
+    private val RECOMMENDED_ROUTE_IDS: Set<String> = setOf(
+        "dolphin.autostart",
+        "ppsspp.view",
+        "duckstation.boot",
+        "nethersx2.boot",
+        "flycast.view",
+        "mupen64plusae.view",
+        "melonds.launch",
+        "azahar.view",
+    )
 
     fun isRecommendedRoute(routeId: String): Boolean = routeId in RECOMMENDED_ROUTE_IDS
 

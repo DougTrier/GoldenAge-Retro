@@ -2,12 +2,12 @@
 
 Updated: 2026-12-20 (Version 1.34.1.6 · build 50; generated via `scripts/generate_code_metrics.py`)
 
-**Application source: 318,834 lines.**
+**Application source: 318,929 lines.**
 
 | Language | Lines | Percentage |
 | --- | ---: | ---: |
-| Kotlin | 309,392 | 97.04% |
-| XML | 7,224 | 2.27% |
+| Kotlin | 309,486 | 97.04% |
+| XML | 7,225 | 2.27% |
 | JavaScript | 1,586 | 0.50% |
 | CSS | 533 | 0.17% |
 | HTML | 99 | 0.03% |
@@ -38,8 +38,8 @@ Deterministic structural counts generated directly from tracked public source fo
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
-| Source | Production source | 1,694 files, 318,834 lines | Tracked first-party `main`/`debug`/`release` |
-| Source | Public test source | 1,839 files, 361,520 lines | JVM 560, Android 1,279 |
+| Source | Production source | 1,694 files, 318,929 lines | Tracked first-party `main`/`debug`/`release` |
+| Source | Public test source | 1,839 files, 361,611 lines | JVM 560, Android 1,279 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped (`tools/`) |
 | Source | Test-to-production ratio | 1.13x | Public test lines / first-party production lines |
 | Kotlin | Named declarations | 4,197 classes, 1,784 objects, 523 interfaces | Anonymous objects excluded |
@@ -49,7 +49,7 @@ Deterministic structural counts generated directly from tracked public source fo
 | Persistence | Room database | version 74 | `StoreDatabase`; 143 `@Entity`, 1 `@Dao`, 74 exported schemas |
 | Persistence | Registered migrations | 73 | Explicit `Migration(...)` definitions in `core/persistence` |
 | Invariants | Publicly referenced invariants | 689 unique IDs | Indexed with clickable file links in [docs/INVARIANTS.md](INVARIANTS.md) |
-| Tests | Public declared `@Test` methods | 12,337 total | JVM 4,439 (run in CI; ~30 environment-gated `assumeTrue` skips), Android 7,898 (CI runs an API 34 emulator smoke subset) |
+| Tests | Public declared `@Test` methods | 12,341 total | JVM 4,443 (run in CI; ~30 environment-gated `assumeTrue` skips), Android 7,898 (CI runs an API 34 emulator smoke subset) |
 | Tests | Security & attack subsets | 862 security, 50 attack/abuse | Overlap with public declared tests [1] |
 | Platform | Android API range | API 30..37 | `minSdk`..`targetSdk` declared in `app/build.gradle.kts` |
 | Platform | Platform table | 138 entries | Distinct literal IDs ([table](critical/PLATFORM-TABLE.md)) |

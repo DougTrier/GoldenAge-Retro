@@ -24,11 +24,11 @@ class EmulatorSafVaultTest {
     @Test fun newDolphinGrantsRequireAReleaseAdvertisingFolderSelection() {
         val profiles = EmulatorMappingProfiles
         val dolphin = checkNotNull(profiles.specForPackage("org.dolphinemu.dolphinemu"))
-        for (unavailable in listOf(null, "", "5.0-21383", "5.0-20699", "2407", "2509", "2511", "2513",
+        for (unavailable in listOf(null, "", "5.0-21383", "5.0-20699", "2407", "2509", "2511", "2511-99", "2513",
                 "2606a-custom", "2606\n", "2612.1", "2700", "9999")) {
             assertFalse(unavailable, profiles.canRequestControllerTree(dolphin, unavailable))
         }
-        for (supported in listOf("2512", "2603", "2606a", "2609b", "2701")) {
+        for (supported in listOf("2512", "2512-1", "2603", "2606a", "2609-81", "2609b", "2701")) {
             assertTrue(supported, profiles.canRequestControllerTree(dolphin, supported))
         }
         for (other in profiles.ALL_SPECS - dolphin) assertTrue(profiles.canRequestControllerTree(other, null))

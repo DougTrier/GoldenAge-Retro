@@ -10,6 +10,8 @@
 package com.goldenageretro.launcher
 
 import com.goldenageretro.launcher.apps.isExcludedFromAutoAndroidGames
+import com.goldenageretro.launcher.controls.EmulatorMappingProfiles
+import com.goldenageretro.launcher.launch.EmulatorRoutes
 import com.goldenageretro.launcher.launch.RouteChoiceReason
 import com.goldenageretro.launcher.launch.RouteChoices
 import com.goldenageretro.launcher.launch.RouteOption
@@ -377,7 +379,7 @@ class OperationFastSetupBehavioralRegressionTest {
             label = "Dolphin Emulator",
             current = false,
             fingerprint = "fp-main",
-            recommended = com.goldenageretro.launcher.launch.EmulatorRoutes.isRecommendedRoute("dolphin.autostart"),
+            recommended = EmulatorRoutes.isRecommendedRoute("dolphin.autostart"),
             packageName = "org.dolphinemu.dolphinemu",
         )
         val dolphinLegacy = RouteOption(
@@ -385,8 +387,7 @@ class OperationFastSetupBehavioralRegressionTest {
             label = "Dolphin for Handheld",
             current = false,
             fingerprint = "fp-handheld",
-            recommended = com.goldenageretro.launcher.launch.EmulatorRoutes
-                .isRecommendedRoute("dolphin-handheld.autostart"),
+            recommended = EmulatorRoutes.isRecommendedRoute("dolphin-handheld.autostart"),
             packageName = "org.dolphinemu.handheld",
         )
         assertTrue(dolphinMain.recommended)
@@ -395,5 +396,95 @@ class OperationFastSetupBehavioralRegressionTest {
 
         val secondRecommended = dolphinLegacy.copy(recommended = true)
         assertEquals(null, automaticEmulatorDefault(listOf(dolphinMain, secondRecommended)))
+    }
+
+    @Test
+    fun onb11_dolphinDevBuildsSupportAutomatedControllerGrant() {
+        // INV-ONB-11: Modern Dolphin dev/beta builds (YYMM-NNN such as 2609-81) unlock 1-tap controller setup.
+        val profiles = EmulatorMappingProfiles
+        val dolphin = checkNotNull(profiles.specForPackage("org.dolphinemu.dolphinemu"))
+        assertTrue(profiles.canRequestControllerTree(dolphin, "2609-81"))
+        assertTrue(profiles.canRequestControllerTree(dolphin, "2512-1"))
+        assertTrue(profiles.canRequestControllerTree(dolphin, "2512"))
+        assertFalse(profiles.canRequestControllerTree(dolphin, "2511-99"))
+        assertFalse(profiles.canRequestControllerTree(dolphin, "2606a-custom"))
+        assertFalse(profiles.canRequestControllerTree(dolphin, "5.0-21383"))
+    }
+
+    @Test
+    fun onb12_postScanFocusWaitsForFirstCardPlacementBeforeFocusing() {
+        // INV-ONB-12: Focus handoff waits until Card #1 is laid out in visibleItemsInfo before focusing it.
+        assertFalse(isFirstCardPlacedForFocus(emptySet(), "game-1"))
+        assertFalse(isFirstCardPlacedForFocus(setOf("game-35", "game-36"), "game-1"))
+        assertFalse(isFirstCardPlacedForFocus(setOf("game-1"), ""))
+        assertTrue(isFirstCardPlacedForFocus(setOf("game-1", "game-2"), "game-1"))
+    }
+
+    @Test
+    fun onb13_populatedMicroSdRomFolderPrioritizedOverEmptyInternalStorage() {
+        // INV-ONB-13: Populated removable microSD ROM folders rank above empty Internal Storage fallbacks.
+        val emptyInternal = DetectedFolderCandidate(
+            driveLabel = "Internal Storage",
+            volumeId = "primary",
+            relativePath = "Games",
+            isPrimaryDrive = true,
+            hasVerifiedFiles = false,
+        )
+        val populatedSd = DetectedFolderCandidate(
+            driveLabel = "SD Card",
+            volumeId = "1234-5678",
+            relativePath = "ROMs",
+            isPrimaryDrive = false,
+            hasVerifiedFiles = true,
+        )
+        val populatedInternal = emptyInternal.copy(relativePath = "ROMs", hasVerifiedFiles = true)
+
+        assertEquals(
+            listOf(populatedSd, emptyInternal),
+            DeviceStorageProbe.sortGameHintsForQuickScan(listOf(emptyInternal, populatedSd)),
+        )
+        assertEquals(
+            listOf(populatedInternal, populatedSd),
+            DeviceStorageProbe.sortGameHintsForQuickScan(listOf(populatedSd, populatedInternal)),
+        )
+    }
+
+    @Test
+    fun onb14_mainlineStandaloneRoutesAutoDefaultAcrossMajorSystemsAndStayOverridable() {
+        // INV-ONB-14: One mainline route per major 3D system auto-defaults over RetroArch or legacy forks.
+        val routes = EmulatorRoutes
+        val expectedRecommended = listOf(
+            "dolphin.autostart",
+            "ppsspp.view",
+            "duckstation.boot",
+            "nethersx2.boot",
+            "flycast.view",
+            "mupen64plusae.view",
+            "melonds.launch",
+            "azahar.view",
+        )
+        for (id in expectedRecommended) {
+            assertTrue("Expected $id to be recommended", routes.isRecommendedRoute(id))
+        }
+        assertFalse(routes.isRecommendedRoute("dolphin-handheld.autostart"))
+        assertFalse(routes.isRecommendedRoute("drastic.view"))
+
+        val duckstation = RouteOption(
+            routeId = "duckstation.boot",
+            label = "DuckStation",
+            current = false,
+            fingerprint = "fp-duck",
+            recommended = routes.isRecommendedRoute("duckstation.boot"),
+            packageName = "com.github.stenzek.duckstation",
+        )
+        val retroArchPs1 = RouteOption(
+            routeId = "retroarch.aarch64.playstation",
+            label = "RetroArch · SwanStation",
+            current = false,
+            fingerprint = "fp-ra",
+            recommended = routes.isRecommendedRoute("retroarch.aarch64.playstation"),
+            packageName = "com.retroarch.aarch64",
+        )
+        assertEquals(duckstation, automaticEmulatorDefault(listOf(duckstation, retroArchPs1)))
     }
 }

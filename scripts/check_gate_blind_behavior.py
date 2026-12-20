@@ -839,7 +839,7 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
          "newDecoderOnSameSide", "closingDuringDigitalLoad", "pausedClockDoesNotAdvance"],
         exact=MUSIC_WATCH_REPLAYS,
     )
-    fa_app += _verify_junit_receipt(ONB_JUNIT_XML, [f"onb{i:02d}_" for i in range(1, 11)])
+    fa_app += _verify_junit_receipt(ONB_JUNIT_XML, [f"onb{i:02d}_" for i in range(1, 15)])
     fa_persist = _verify_junit_receipt(FA_PERSIST_JUNIT_XML, ["fa01_", "fa02_"])
     fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_", "fd09_"])
     fa_bbs_android = _verify_junit_receipt(FA_BBS_ANDROID_JUNIT_XML, ["fd10_"])
@@ -861,6 +861,8 @@ def verify_onboarding_surface_invariants() -> None:
     recovery_xml = (ROOT / "app/src/main/res/values/resources-recovery260.xml").read_text(encoding="utf-8")
     if "Starting GoldenAge Retro" not in recovery_xml:
         raise AssertionError("INV-ONB-07 violation: recovery_starting_title must use 'GoldenAge Retro' casing")
+    if 'name="view_active_emulator_hint"' not in strings_xml:
+        raise AssertionError("INV-ONB-14 violation: view_active_emulator_hint string missing from strings.xml")
 
 
 def main(argv: list[str] | None = None) -> int:

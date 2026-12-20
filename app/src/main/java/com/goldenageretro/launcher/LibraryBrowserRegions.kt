@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -40,7 +42,9 @@ import com.goldenageretro.launcher.shortcuts.PcSteamCardItem
 import com.goldenageretro.launcher.shortcuts.PcSteamCatalog
 import com.goldenageretro.launcher.shortcuts.PcSteamInlinePane
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.goldenageretro.persistence.GenreSearchCoverage
 import com.goldenageretro.persistence.LibraryBrowseScope
 import com.goldenageretro.persistence.LibraryBrowseView
@@ -109,7 +113,8 @@ internal fun LibraryBrowserEffectsHost(
         onFinishRescan = vm::finishRescanIfCurrent,
         onClearTransient = vm::clearTransientIfCurrent,
     )
-    // INV-ONB-09: After a full scan publishes games, scroll back to Card #1 and focus it instead of stranding at #35.
+    // INV-ONB-09 / INV-ONB-12: After a full scan publishes games, scroll to Card #1, wait for layout
+    // so anchorCardFocus attaches to Card #1, then transfer focus off the Search bar onto Card #1.
     var lastResetScanSeq by rememberSaveable { mutableStateOf<Long?>(null) }
     LaunchedEffect(scanFinished?.sequence, currentCards().firstOrNull()?.gameId) {
         val finished = scanFinished
@@ -118,7 +123,21 @@ internal fun LibraryBrowserEffectsHost(
             lastResetScanSeq = finished?.sequence
             s.grid.scrollToItem(0)
             vm.setAnchorFocusKey(firstKey)
-            com.goldenageretro.launcher.apps.focusIfPossible(s.anchorCardFocus)
+            withTimeoutOrNull(2_000L) {
+                snapshotFlow {
+                    isFirstCardPlacedForFocus(
+                        s.grid.layoutInfo.visibleItemsInfo.map { it.key }.toSet(),
+                        firstKey,
+                    )
+                }.first { it }
+                withFrameNanos { }
+                withFrameNanos { }
+                if (s.windowInfo.isWindowFocused && s.hostView.hasWindowFocus() &&
+                    !screenReaderNavigating(s.hostView.context)
+                ) {
+                    com.goldenageretro.launcher.apps.focusIfPossible(s.anchorCardFocus)
+                }
+            }
         }
     }
     LibraryCatalogPagingEffects(
@@ -1027,3 +1046,7 @@ internal fun shouldResetGridToFirstGameAfterScan(
     finished.platformId == null &&
     finished.status is LibraryScanStatus.Published &&
     finished.status.gameCount > 0L
+
+/** INV-ONB-12: True once Card #1 is present in the grid's laid-out items and ready to take focus. */
+internal fun isFirstCardPlacedForFocus(visibleKeys: Set<Any>, firstKey: String): Boolean =
+    firstKey.isNotEmpty() && firstKey in visibleKeys

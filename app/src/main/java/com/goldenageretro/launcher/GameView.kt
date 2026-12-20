@@ -61,7 +61,11 @@ import com.goldenageretro.launcher.art.GameArt
 import com.goldenageretro.launcher.art.GameCardArt
 import com.goldenageretro.launcher.art.GameMedia
 import com.goldenageretro.launcher.art.MediaKind
+import com.goldenageretro.launcher.controls.ControlsGuidance
 import com.goldenageretro.launcher.launch.EmulatorInstallHelp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.goldenageretro.launcher.scrape.OneGameScrape
 import com.goldenageretro.launcher.scrape.ScrapeLookup
 import com.goldenageretro.launcher.scrape.ScrapeOutcome
@@ -217,6 +221,20 @@ internal fun GameDetailsContent(
     val card by produceState<GameCardArt?>(null, id, art.version(id), coverStyle) {
         value = art.cardOrEmpty(id, CARD_WIDTH, coverStyle)
     }
+    // INV-ONB-14: Surface the active direct-play emulator label right above Play so users see
+    // what starter route will launch and can override it per-game or per-system via Play with (X).
+    val activeEmulatorLabel by produceState<String?>(null, id, game.platformId, playWithOpen, preview, onPlayWith) {
+        val platformId = game.platformId
+        if (preview || playWithOpen || onPlayWith == null || platformId.isNullOrBlank()) {
+            value = null
+            return@produceState
+        }
+        value = withContext(Dispatchers.IO) {
+            try { ControlsGuidance.emulatorLabelOf(app, id, platformId) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { null }
+        }
+    }
     val scrapes = remember(id) { GameScrapeState() }
     val artAsks = remember(id) { GameArtFetchState() }
     val achievements = remember(id) { GameAchievementsState() }
@@ -292,6 +310,7 @@ internal fun GameDetailsContent(
             freeArtAsking = freeArtAsking, keyedAsking = keyedAsking, viewOccurrence = viewOccurrence,
             playWithOwner = playWithOwner, playWithReturn = playWithReturn, hasPlayWith = onPlayWith != null,
             copyAndPlay = copyAndPlay, launchStatus = launchStatus, installHelp = installHelp,
+            activeEmulatorLabel = activeEmulatorLabel,
             liveOccurrence = { liveOccurrence }, liveId = { liveId }, liveOwner = { liveOwner },
             liveEntry = { liveEntry }, liveReturn = { liveReturn }, modalFree = ::modalFree,
             inputFree = ::inputFree, admitted = ::admitted, onPlay = onPlay, onFavorite = onFavorite,
@@ -406,6 +425,7 @@ private fun GameDetailsBody(
     copyAndPlay: Boolean,
     launchStatus: String?,
     installHelp: EmulatorInstallHelp?,
+    activeEmulatorLabel: String?,
     liveOccurrence: () -> Any,
     liveId: () -> String,
     liveOwner: () -> Any?,
@@ -541,6 +561,7 @@ private fun GameDetailsBody(
                 viewOccurrence = viewOccurrence, copyAndPlay = copyAndPlay, onLaunch = onLaunch,
                 onPlay = onPlay, onFavorite = onFavorite, onClose = onClose, admitted = admitted,
                 onPlayPositioned = { playAt = it },
+                activeEmulatorLabel = activeEmulatorLabel,
             )
         },
     )

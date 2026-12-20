@@ -192,9 +192,9 @@ object EmulatorMappingProfiles {
         return hint.dataDir.takeIf { ControllerDestinations.acceptsRoot(spec, it) }
     }
 
-    // Dolphin advertised FLAG_SUPPORTS_IS_CHILD in release 2512. Older exports cannot appear in
-    // ACTION_OPEN_DOCUMENT_TREE even though Android reports an installed DocumentsProvider.
-    private val dolphinRelease = Regex("""([2-9][0-9](?:0[1-9]|1[0-2]))[a-z]?""")
+    // Dolphin advertised FLAG_SUPPORTS_IS_CHILD in release 2512 (and official dev builds YYMM-NNN like 2609-81).
+    // Older exports cannot appear in ACTION_OPEN_DOCUMENT_TREE; custom forks stay rejected (INV-ONB-11).
+    private val dolphinRelease = Regex("""([2-9][0-9](?:0[1-9]|1[0-2]))(?:[a-z]|-[0-9]{1,6})?""")
 
     internal fun canRequestControllerTree(spec: EmulatorMappingSpec, version: String?): Boolean {
         if (spec.id != "dolphin") return true
