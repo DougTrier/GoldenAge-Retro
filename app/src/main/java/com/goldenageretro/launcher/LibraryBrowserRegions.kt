@@ -37,6 +37,7 @@ import com.goldenageretro.launcher.apps.NativePortsCatalog
 import com.goldenageretro.launcher.apps.NativePortsInlinePane
 import com.goldenageretro.launcher.apps.NativePortsStore
 import com.goldenageretro.launcher.apps.ObservePackageChanges
+import com.goldenageretro.launcher.apps.focusIfPossible
 import com.goldenageretro.launcher.apps.liveStarted
 import com.goldenageretro.launcher.shortcuts.PcSteamCardItem
 import com.goldenageretro.launcher.shortcuts.PcSteamCatalog
@@ -113,33 +114,10 @@ internal fun LibraryBrowserEffectsHost(
         onFinishRescan = vm::finishRescanIfCurrent,
         onClearTransient = vm::clearTransientIfCurrent,
     )
-    // INV-ONB-09 / INV-ONB-12: After a full scan publishes games, scroll to Card #1, wait for layout
-    // so anchorCardFocus attaches to Card #1, then transfer focus off the Search bar onto Card #1.
-    var lastResetScanSeq by rememberSaveable { mutableStateOf<Long?>(null) }
-    LaunchedEffect(scanFinished?.sequence, currentCards().firstOrNull()?.gameId) {
-        val finished = scanFinished
-        val firstKey = currentCards().firstOrNull()?.gameId?.toString()
-        if (shouldResetGridToFirstGameAfterScan(finished, lastResetScanSeq) && firstKey != null) {
-            lastResetScanSeq = finished?.sequence
-            s.grid.scrollToItem(0)
-            vm.setAnchorFocusKey(firstKey)
-            withTimeoutOrNull(2_000L) {
-                snapshotFlow {
-                    isFirstCardPlacedForFocus(
-                        s.grid.layoutInfo.visibleItemsInfo.map { it.key }.toSet(),
-                        firstKey,
-                    )
-                }.first { it }
-                withFrameNanos { }
-                withFrameNanos { }
-                if (s.windowInfo.isWindowFocused && s.hostView.hasWindowFocus() &&
-                    !screenReaderNavigating(s.hostView.context)
-                ) {
-                    com.goldenageretro.launcher.apps.focusIfPossible(s.anchorCardFocus)
-                }
-            }
-        }
-    }
+    LibraryPostScanCardOneFocusEffect(
+        s = s, vm = vm, browseView = browseView, browseCurrent = browseCurrent,
+        pageLoading = pageLoading, scanFinished = scanFinished, currentCards = currentCards,
+    )
     LibraryCatalogPagingEffects(
         context = s.context, catalog = catalog, browseView = browseView, pages = s.pages, grid = s.grid,
         localOnly = s.localOnly, liveLocalOnly = s::liveLocalOnly, accept = accept,
@@ -1035,6 +1013,61 @@ private fun rememberLibraryCardsActions(
 }
 
 /**
+ * INV-ONB-09 / INV-ONB-12: Waits until the grid has actually reloaded newly published ROMs
+ * (preventing R8 production builds from stamping the reset while only pre-scan Android apps are loaded),
+ * then scrolls to Card #1 and transfers focus off top chrome onto Card #1.
+ */
+@Composable
+private fun LibraryPostScanCardOneFocusEffect(
+    s: LibraryBrowserSession,
+    vm: LibraryBrowserViewModel,
+    browseView: BrowseView,
+    browseCurrent: Boolean,
+    pageLoading: Boolean,
+    scanFinished: ScanSession.Finished?,
+    currentCards: () -> List<LibraryGamePreview>,
+) {
+    var lastResetScanSeq by rememberSaveable { mutableStateOf<Long?>(null) }
+    val cardsSnapshot = currentCards()
+    val publishedBrowseCount = s.pages.countFor(browseView)
+    val firstKey = cardsSnapshot.firstOrNull()?.gameId?.toString()
+    val hasNonAndroidCard = cardsSnapshot.any { it.platformId != ANDROID_PLATFORM_ID }
+    val readyForPostScanReset = browseCurrent && s.choiceView == ALL_VIEW && !s.searching &&
+        isGridReadyForPostScanReset(
+            finished = scanFinished,
+            lastHandledSequence = lastResetScanSeq,
+            loadedCardsCount = cardsSnapshot.size,
+            publishedBrowseCount = publishedBrowseCount,
+            pageLoading = pageLoading,
+            hasNonAndroidCard = hasNonAndroidCard,
+        )
+    LaunchedEffect(readyForPostScanReset, scanFinished?.sequence, firstKey) {
+        val finished = scanFinished
+        if (readyForPostScanReset && firstKey != null) {
+            lastResetScanSeq = finished?.sequence
+            s.grid.scrollToItem(0)
+            vm.setAnchorFocusKey(firstKey)
+            withTimeoutOrNull(2_000L) {
+                snapshotFlow {
+                    isFirstCardPlacedForFocus(
+                        s.grid.layoutInfo.visibleItemsInfo.map { it.key }.toSet(),
+                        firstKey,
+                    )
+                }.first { it }
+                withFrameNanos { }
+                withFrameNanos { }
+                if (s.grid.firstVisibleItemIndex != 0) s.grid.scrollToItem(0)
+                if (s.windowInfo.isWindowFocused && s.hostView.hasWindowFocus() &&
+                    !screenReaderNavigating(s.hostView.context)
+                ) {
+                    focusIfPossible(s.anchorCardFocus)
+                }
+            }
+        }
+    }
+}
+
+/**
  * INV-ONB-09: After a full library scan publishes games, reset grid scroll and focus back to Card #1
  * so the user is never stranded mid-list (e.g., card #35) or trapped on the Search bar.
  */
@@ -1050,3 +1083,24 @@ internal fun shouldResetGridToFirstGameAfterScan(
 /** INV-ONB-12: True once Card #1 is present in the grid's laid-out items and ready to take focus. */
 internal fun isFirstCardPlacedForFocus(visibleKeys: Set<Any>, firstKey: String): Boolean =
     firstKey.isNotEmpty() && firstKey in visibleKeys
+
+/**
+ * INV-ONB-12: Guards post-scan Card #1 reset against R8 timing races where [ScanSession.Finished] arrives
+ * before [LibraryPages] finishes reloading the newly published ROMs into the grid.
+ */
+internal fun isGridReadyForPostScanReset(
+    finished: ScanSession.Finished?,
+    lastHandledSequence: Long?,
+    loadedCardsCount: Int,
+    publishedBrowseCount: Long?,
+    pageLoading: Boolean,
+    hasNonAndroidCard: Boolean,
+): Boolean {
+    if (!shouldResetGridToFirstGameAfterScan(finished, lastHandledSequence)) return false
+    if (pageLoading || loadedCardsCount <= 0) return false
+    val publishedGames = (finished?.status as? LibraryScanStatus.Published)?.gameCount ?: return false
+    val effectiveCount = publishedBrowseCount ?: loadedCardsCount.toLong()
+    return effectiveCount >= publishedGames && hasNonAndroidCard
+}
+
+private const val ANDROID_PLATFORM_ID = "android"

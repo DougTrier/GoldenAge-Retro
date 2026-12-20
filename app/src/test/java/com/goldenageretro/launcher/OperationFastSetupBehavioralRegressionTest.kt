@@ -413,11 +413,67 @@ class OperationFastSetupBehavioralRegressionTest {
 
     @Test
     fun onb12_postScanFocusWaitsForFirstCardPlacementBeforeFocusing() {
-        // INV-ONB-12: Focus handoff waits until Card #1 is laid out in visibleItemsInfo before focusing it.
+        // INV-ONB-12: Focus handoff waits until newly scanned ROMs reload AND Card #1 is laid out.
         assertFalse(isFirstCardPlacedForFocus(emptySet(), "game-1"))
         assertFalse(isFirstCardPlacedForFocus(setOf("game-35", "game-36"), "game-1"))
         assertFalse(isFirstCardPlacedForFocus(setOf("game-1"), ""))
         assertTrue(isFirstCardPlacedForFocus(setOf("game-1", "game-2"), "game-1"))
+
+        val finished = ScanSession.Finished(
+            status = LibraryScanStatus.Published(
+                completeScope = true,
+                gameCount = 62L,
+                unavailableCount = 0L,
+                reviewCount = 0L,
+            ),
+            files = 64L,
+            sequence = 1L,
+            platformId = null,
+        )
+        // Race case: scanFinished arrives while grid still only holds 6 pre-scan Android apps.
+        assertFalse(
+            isGridReadyForPostScanReset(
+                finished = finished,
+                lastHandledSequence = null,
+                loadedCardsCount = 6,
+                publishedBrowseCount = 6L,
+                pageLoading = false,
+                hasNonAndroidCard = false,
+            ),
+        )
+        // Still loading reloaded page -> wait.
+        assertFalse(
+            isGridReadyForPostScanReset(
+                finished = finished,
+                lastHandledSequence = null,
+                loadedCardsCount = 48,
+                publishedBrowseCount = 68L,
+                pageLoading = true,
+                hasNonAndroidCard = true,
+            ),
+        )
+        // Reloaded 68 games (62 ROMs + 6 Android) and idle -> ready to scroll & focus Card #1!
+        assertTrue(
+            isGridReadyForPostScanReset(
+                finished = finished,
+                lastHandledSequence = null,
+                loadedCardsCount = 48,
+                publishedBrowseCount = 68L,
+                pageLoading = false,
+                hasNonAndroidCard = true,
+            ),
+        )
+        // Already handled sequence -> do not re-trigger.
+        assertFalse(
+            isGridReadyForPostScanReset(
+                finished = finished,
+                lastHandledSequence = 1L,
+                loadedCardsCount = 48,
+                publishedBrowseCount = 68L,
+                pageLoading = false,
+                hasNonAndroidCard = true,
+            ),
+        )
     }
 
     @Test
