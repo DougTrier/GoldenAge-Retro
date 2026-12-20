@@ -1041,7 +1041,16 @@ private fun LibraryPostScanCardOneFocusEffect(
             pageLoading = pageLoading,
             hasNonAndroidCard = hasNonAndroidCard,
         )
-    LaunchedEffect(readyForPostScanReset, scanFinished?.sequence, firstKey) {
+    // Key on the inputs rather than readyForPostScanReset so stamping lastResetScanSeq does not
+    // cancel the coroutine mid-frame before focusIfPossible(s.anchorCardFocus) executes (INV-ONB-12).
+    LaunchedEffect(
+        scanFinished?.sequence,
+        browseCurrent,
+        pageLoading,
+        cardsSnapshot.size,
+        publishedBrowseCount,
+        firstKey,
+    ) {
         val finished = scanFinished
         if (readyForPostScanReset && firstKey != null) {
             lastResetScanSeq = finished?.sequence
