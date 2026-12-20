@@ -1,12 +1,12 @@
 # Code Metrics
 
-Updated: 2026-12-20 (Version 1.34.1.8 · build 52; generated via `scripts/generate_code_metrics.py`)
+Updated: 2026-12-20 (Version 1.34.1.9 · build 53; generated via `scripts/generate_code_metrics.py`)
 
-**Application source: 319,697 lines.**
+**Application source: 319,822 lines.**
 
 | Language | Lines | Percentage |
 | --- | ---: | ---: |
-| Kotlin | 310,231 | 97.04% |
+| Kotlin | 310,356 | 97.04% |
 | XML | 7,248 | 2.27% |
 | JavaScript | 1,586 | 0.50% |
 | CSS | 533 | 0.17% |
@@ -34,12 +34,12 @@ The public generator preserves these historical totals. Reconstructing the attri
 
 ## Structure and scale
 
-Deterministic structural counts generated directly from tracked public source for Version 1.34.1.8 (build 52). Every figure below is reproducible by running `python scripts/generate_code_metrics.py` on a clean checkout. Not a behaviour, quality, compatibility or release-readiness certificate.
+Deterministic structural counts generated directly from tracked public source for Version 1.34.1.9 (build 53). Every figure below is reproducible by running `python scripts/generate_code_metrics.py` on a clean checkout. Not a behaviour, quality, compatibility or release-readiness certificate.
 
 | Category | Metric | Measure | Notes |
 | --- | --- | ---: | --- |
-| Source | Production source | 1,695 files, 319,697 lines | Tracked first-party `main`/`debug`/`release` |
-| Source | Public test source | 1,839 files, 361,808 lines | JVM 560, Android 1,279 |
+| Source | Production source | 1,695 files, 319,822 lines | Tracked first-party `main`/`debug`/`release` |
+| Source | Public test source | 1,839 files, 361,892 lines | JVM 560, Android 1,279 |
 | Source | Diagnostic source | 5 files, 307 lines | Counted separately, never shipped (`tools/`) |
 | Source | Test-to-production ratio | 1.13x | Public test lines / first-party production lines |
 | Kotlin | Named declarations | 4,200 classes, 1,784 objects, 523 interfaces | Anonymous objects excluded |
@@ -49,7 +49,7 @@ Deterministic structural counts generated directly from tracked public source fo
 | Persistence | Room database | version 74 | `StoreDatabase`; 143 `@Entity`, 1 `@Dao`, 74 exported schemas |
 | Persistence | Registered migrations | 73 | Explicit `Migration(...)` definitions in `core/persistence` |
 | Invariants | Publicly referenced invariants | 689 unique IDs | Indexed with clickable file links in [docs/INVARIANTS.md](INVARIANTS.md) |
-| Tests | Public declared `@Test` methods | 12,345 total | JVM 4,447 (run in CI; ~30 environment-gated `assumeTrue` skips), Android 7,898 (CI runs an API 34 emulator smoke subset) |
+| Tests | Public declared `@Test` methods | 12,347 total | JVM 4,449 (run in CI; ~30 environment-gated `assumeTrue` skips), Android 7,898 (CI runs an API 34 emulator smoke subset) |
 | Tests | Security & attack subsets | 862 security, 50 attack/abuse | Overlap with public declared tests [1] |
 | Platform | Android API range | API 30..37 | `minSdk`..`targetSdk` declared in `app/build.gradle.kts` |
 | Platform | Platform table | 138 entries | Distinct literal IDs ([table](critical/PLATFORM-TABLE.md)) |

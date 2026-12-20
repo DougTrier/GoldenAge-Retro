@@ -446,6 +446,70 @@ class EmulatorUpdateAndSetupPolicyTest {
                 "https://release-assets.githubusercontent.com/github-production-release-asset/foo.apk",
             )
         )
+        assertTrue(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://buildbot.libretro.com/stable/1.22.2/android/RetroArch_aarch64.apk",
+            )
+        )
+        assertTrue(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://dl.dolphin-emu.org/releases/2609b/dolphin-2609b.apk",
+            )
+        )
+        assertTrue(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://www.ppsspp.org/files/2_0_1/ppsspp.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "http://buildbot.libretro.com/stable/1.22.2/android/RetroArch_aarch64.apk",
+            )
+        )
+        assertFalse(
+            EmulatorPackageInstaller.isAllowedDownloadUrl(
+                "https://buildbot.libretro.com.evil.example/RetroArch_aarch64.apk",
+            )
+        )
+    }
+
+    @Test fun officialDirectStarterFeedsResolveNewestApkAndRejectForeignHosts() {
+        val ra = requireNotNull(EmulatorUpdateCatalog.entryForPackage("com.retroarch.aarch64"))
+        val raHtml = """
+            <a href="/stable/1.9.9/">1.9.9/</a>
+            <a href="/stable/1.22.2/">1.22.2/</a>
+            <a href="/stable/1.23.0/">1.23.0/</a>
+            <a href="/stable/nightly/">nightly/</a>
+        """.trimIndent()
+        val raRel = requireNotNull(EmulatorUpdateCatalog.parseRetroArchStableIndex(ra, raHtml, null, 100L))
+        assertEquals("1.23.0", raRel.latestVersionName)
+        assertEquals("https://buildbot.libretro.com/stable/1.23.0/android/RetroArch_aarch64.apk", raRel.downloadUrl)
+
+        val dolphin = requireNotNull(EmulatorUpdateCatalog.entryForPackage("org.dolphinemu.dolphinemu"))
+        val dolphinJson = """
+            {
+              "shortrev": "2609b",
+              "artifacts": [
+                {"system": "Windows x64", "url": "https://dl.dolphin-emu.org/releases/2609b/dolphin-2609b-x64.7z"},
+                {"system": "Android", "url": "https://dl.dolphin-emu.org/releases/2609b/dolphin-2609b.apk"}
+              ]
+            }
+        """.trimIndent()
+        val dolRel = requireNotNull(EmulatorUpdateCatalog.parseDolphinUpdateJson(dolphin, dolphinJson, "\"e1\"", 200L))
+        assertEquals("2609b", dolRel.latestVersionName)
+        assertEquals("https://dl.dolphin-emu.org/releases/2609b/dolphin-2609b.apk", dolRel.downloadUrl)
+        val spoofedDolphin = """{"shortrev":"9999","artifacts":[{"system":"Android","url":"https://evil.invalid/a.apk"}]}"""
+        assertEquals(null, EmulatorUpdateCatalog.parseDolphinUpdateJson(dolphin, spoofedDolphin, null, 200L))
+
+        val ppsspp = requireNotNull(EmulatorUpdateCatalog.entryForPackage("org.ppsspp.ppsspp"))
+        val ppssppHtml = """
+            <a href="https://www.ppsspp.org/files/1_20_4/ppsspp.apk">old</a>
+            <a href="https://www.ppsspp.org/files/2_0_1/ppsspp_vr.apk">vr</a>
+            <a href="https://www.ppsspp.org/files/2_0_1/ppsspp.apk">latest</a>
+        """.trimIndent()
+        val ppRel = requireNotNull(EmulatorUpdateCatalog.parsePpssppDownloadHtml(ppsspp, ppssppHtml, null, 300L))
+        assertEquals("2.0.1", ppRel.latestVersionName)
+        assertEquals("https://www.ppsspp.org/files/2_0_1/ppsspp.apk", ppRel.downloadUrl)
     }
 
     @Test fun setupResumeCheckpointPreservesExactModalAndStep() {

@@ -839,7 +839,7 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
          "newDecoderOnSameSide", "closingDuringDigitalLoad", "pausedClockDoesNotAdvance"],
         exact=MUSIC_WATCH_REPLAYS,
     )
-    fa_app += _verify_junit_receipt(ONB_JUNIT_XML, [f"onb{i:02d}_" for i in range(1, 19)])
+    fa_app += _verify_junit_receipt(ONB_JUNIT_XML, [f"onb{i:02d}_" for i in range(1, 20)])
     fa_persist = _verify_junit_receipt(FA_PERSIST_JUNIT_XML, ["fa01_", "fa02_"])
     fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_", "fd09_"])
     fa_bbs_android = _verify_junit_receipt(FA_BBS_ANDROID_JUNIT_XML, ["fd10_"])

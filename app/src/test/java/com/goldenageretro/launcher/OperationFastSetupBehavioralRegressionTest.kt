@@ -684,4 +684,24 @@ class OperationFastSetupBehavioralRegressionTest {
             classifyOfficialPageResult(HttpsResult.Paused(12345L)),
         )
     }
+
+    @Test
+    fun onb19_starterPackEmulatorsSupportDirectVerifiedApkFeeds() {
+        // INV-ONB-19: RetroArch, Dolphin, and PPSSPP expose direct cert-pinned official feeds so users never
+        // have to hunt through confusing web download pages on handhelds, and new upstream builds auto-resolve.
+        val direct = emulatorCatalogEntries(
+            installed = emptySet(),
+            scannedPlatforms = setOf("nes", "gamecube", "psp"),
+        ).getValue(GetMoreFilter.DIRECT_ONLY)
+        assertEquals("retroarch", direct.first().id)
+        val ids = direct.map { it.id }
+        assertTrue("RetroArch must be 1-tap direct install", "retroarch" in ids)
+        assertTrue("Dolphin must be 1-tap direct install", "dolphin" in ids)
+        assertTrue("PPSSPP must be 1-tap direct install", "ppsspp" in ids)
+        for (id in listOf("retroarch", "dolphin", "ppsspp")) {
+            val entry = direct.first { it.id == id }
+            assertTrue("Missing direct feed URL for $id", !entry.releaseApiUrl.isNullOrBlank())
+            assertTrue("Missing pinned cert for $id", entry.directCertSha256Allowlist.isNotEmpty())
+        }
+    }
 }

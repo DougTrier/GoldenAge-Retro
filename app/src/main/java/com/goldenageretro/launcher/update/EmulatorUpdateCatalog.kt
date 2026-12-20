@@ -10,6 +10,8 @@
 package com.goldenageretro.launcher.update
 
 import com.goldenageretro.launcher.scrape.ScreenScraperJson
+import com.goldenageretro.peer.relay.Json
+import com.goldenageretro.peer.relay.JsonException
 import com.goldenageretro.security.http.BodyRole
 import com.goldenageretro.security.http.BoundedHttps
 import com.goldenageretro.security.http.Failure
@@ -150,6 +152,7 @@ internal object EmulatorUpdateCatalog {
         pkg: String,
         systems: String,
         pageUrl: String,
+        releaseApiUrl: String? = null,
         obtainiumUrl: String? = null,
         starter: Boolean = false,
         abis: Set<String> = setOf("arm64-v8a", "armeabi-v7a", "x86_64"),
@@ -164,7 +167,7 @@ internal object EmulatorUpdateCatalog {
         systemsSummary = systems,
         starterPack = starter,
         channel = EmulatorInstallChannel.DIRECT_GITHUB_APK,
-        releaseApiUrl = null,
+        releaseApiUrl = releaseApiUrl,
         officialPageUrl = pageUrl,
         obtainiumSourceUrl = obtainiumUrl,
         obtainiumApkFilter = apkFilter,
@@ -175,18 +178,22 @@ internal object EmulatorUpdateCatalog {
     )
 
     val ENTRIES: List<EmulatorReleaseEntry> = listOf(
-        // Core official sites
+        // Core official direct-feed starters (INV-916, INV-ONB-19: dynamic latest APK + pinned official cert)
         site(
             id = "retroarch", label = "RetroArch (64-bit)", pkg = "com.retroarch.aarch64",
             systems = "40+ classic consoles & handhelds",
-            pageUrl = "https://www.retroarch.com/?page=platforms", starter = true,
+            pageUrl = "https://www.retroarch.com/?page=platforms",
+            releaseApiUrl = "https://buildbot.libretro.com/stable/",
+            starter = true,
             abis = setOf("arm64-v8a", "x86_64"),
             certs = setOf("d7a5eab30902c9b2775af6fb4eac2d294a64634fb47dd1382bc3ac5bf669982e"),
         ),
         site(
             id = "dolphin", label = "Dolphin Emulator", pkg = "org.dolphinemu.dolphinemu",
             systems = "GameCube & Wii",
-            pageUrl = "https://dolphin-emu.org/download/", starter = true,
+            pageUrl = "https://dolphin-emu.org/download/",
+            releaseApiUrl = "https://dolphin-emu.org/update/latest/beta/",
+            starter = true,
             abis = setOf("arm64-v8a", "x86_64"),
             certs = setOf("8e7556d64ce8f7f15e36c4b3380aab0e326431146f9b26d2adee35326951fcab"),
             playCerts = setOf("172913e46bd3a8d8f135c60fe18af1f62d72e0e5bedeff3f7a5d3b3c1705a6d5"),
@@ -194,7 +201,9 @@ internal object EmulatorUpdateCatalog {
         site(
             id = "ppsspp", label = "PPSSPP", pkg = "org.ppsspp.ppsspp",
             systems = "PlayStation Portable",
-            pageUrl = "https://www.ppsspp.org/download/", starter = true,
+            pageUrl = "https://www.ppsspp.org/download/",
+            releaseApiUrl = "https://www.ppsspp.org/download/",
+            starter = true,
             certs = setOf("c5342629df16762391907b3297aad122b4c1a8a9e608dfb94217a08e3bbf13a2"),
         ),
         // Direct verified GitHub APK releases (1-tap cert-pinned Install + Obtainium)
@@ -477,11 +486,22 @@ internal object EmulatorUpdateCatalog {
     }
 
     private val https = BoundedHttps()
+    private val DIRECT_FEED_HOSTS = setOf(
+        ReleaseFeed.API_HOST,
+        "buildbot.libretro.com",
+        "dolphin-emu.org",
+        "www.ppsspp.org",
+    )
+    private val RETROARCH_STABLE_DIR = Regex("""href=["']/?stable/(\d+(?:\.\d+){1,3})/["']""", RegexOption.IGNORE_CASE)
+    private val PPSSPP_APK_LINK = Regex(
+        """https://www\.ppsspp\.org/files/(\d+(?:_\d+){1,3})/ppsspp\.apk""",
+        RegexOption.IGNORE_CASE,
+    )
 
     /**
-     * Conditional HTTPS GitHub Release check using `If-None-Match` (304 Not Modified does not consume
+     * Conditional HTTPS official release check using `If-None-Match` (304 Not Modified does not consume
      * GitHub's unauthenticated rate limit, INV-918), routed through [BoundedHttps] for public-IP DNS
-     * pinning and explicit TLS 1.2/1.3 enforcement (DEF-08).
+     * pinning and explicit TLS 1.2/1.3 enforcement (DEF-08, INV-ONB-19).
      */
     fun fetchLatestGithubReleaseStatus(
         entry: EmulatorReleaseEntry,
@@ -490,7 +510,7 @@ internal object EmulatorUpdateCatalog {
     ): GithubReleaseFetchResult {
         val urlText = entry.releaseApiUrl ?: return GithubReleaseFetchResult.Unavailable("No direct release feed")
         val target = HttpsTarget.parse(urlText)?.takeIf {
-            it.port == 443 && it.host.equals(ReleaseFeed.API_HOST, ignoreCase = true)
+            it.port == 443 && it.host.lowercase() in DIRECT_FEED_HOSTS
         } ?: return GithubReleaseFetchResult.Unavailable("Untrusted release feed host")
         val etagHeader = previousEtag?.trim()?.takeIf { it.isNotEmpty() }?.let { "If-None-Match" to it }
         val request = HttpsRequest(
@@ -509,11 +529,11 @@ internal object EmulatorUpdateCatalog {
                 200 -> {
                     val text = String(body.toByteArray(), Charsets.UTF_8)
                     val etag = result.header("etag")
-                    val parsed = parseGithubReleaseJson(entry, text, etag, nowMs)
+                    val parsed = parseDirectReleaseFeed(target.host.lowercase(), entry, text, etag, nowMs)
                     if (parsed != null) GithubReleaseFetchResult.Found(parsed)
                     else GithubReleaseFetchResult.Unavailable("No compatible Android APK in latest release")
                 }
-                else -> GithubReleaseFetchResult.Unavailable("GitHub returned HTTP ${result.status}")
+                else -> GithubReleaseFetchResult.Unavailable("Release host returned HTTP ${result.status}")
             }
             is HttpsResult.Throttled, is HttpsResult.Paused -> GithubReleaseFetchResult.RateLimited
             is HttpsResult.Redirected -> GithubReleaseFetchResult.Unavailable("Unexpected redirect from release feed")
@@ -523,6 +543,103 @@ internal object EmulatorUpdateCatalog {
                 else -> GithubReleaseFetchResult.Unavailable("Network error while checking release")
             }
         }
+    }
+
+    private fun parseDirectReleaseFeed(
+        host: String,
+        entry: EmulatorReleaseEntry,
+        text: String,
+        etag: String?,
+        nowMs: Long,
+    ): CachedEmulatorRelease? = when (host) {
+        ReleaseFeed.API_HOST -> parseGithubReleaseJson(entry, text, etag, nowMs)
+        "buildbot.libretro.com" -> parseRetroArchStableIndex(entry, text, etag, nowMs)
+        "dolphin-emu.org" -> parseDolphinUpdateJson(entry, text, etag, nowMs)
+        "www.ppsspp.org" -> parsePpssppDownloadHtml(entry, text, etag, nowMs)
+        else -> null
+    }
+
+    /** Resolves the highest official RetroArch stable 64-bit Android APK from Libretro's stable index (INV-ONB-19). */
+    internal fun parseRetroArchStableIndex(
+        entry: EmulatorReleaseEntry,
+        html: String,
+        etag: String?,
+        nowMs: Long,
+    ): CachedEmulatorRelease? {
+        val latest = RETROARCH_STABLE_DIR.findAll(html)
+            .map { it.groupValues[1] }
+            .distinct()
+            .maxWithOrNull { a, b -> compareVersionStrings(a, b) }
+            ?: return null
+        val url = "https://buildbot.libretro.com/stable/$latest/android/RetroArch_aarch64.apk"
+        return CachedEmulatorRelease(
+            packageName = entry.packageName,
+            latestVersionName = latest,
+            latestVersionCode = extractNumericVersionKey(latest),
+            downloadUrl = url,
+            etag = etag,
+            checkedAtMs = nowMs,
+        )
+    }
+
+    /** Resolves the latest official Dolphin Android APK from dolphin-emu.org's JSON update feed (INV-ONB-19). */
+    internal fun parseDolphinUpdateJson(
+        entry: EmulatorReleaseEntry,
+        jsonText: String,
+        etag: String?,
+        nowMs: Long,
+    ): CachedEmulatorRelease? {
+        val root = try {
+            Json.parse(jsonText.trim(), 6) as? Map<*, *> ?: return null
+        } catch (_: JsonException) {
+            return null
+        }
+        val rev = (root["shortrev"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val artifacts = root["artifacts"] as? List<*> ?: return null
+        var apkUrl: String? = null
+        for (rawItem in artifacts) {
+            val item = rawItem as? Map<*, *> ?: continue
+            val system = (item["system"] as? String)?.trim().orEmpty()
+            val url = (item["url"] as? String)?.trim().orEmpty()
+            if (system.equals("Android", ignoreCase = true) &&
+                url.startsWith("https://dl.dolphin-emu.org/", ignoreCase = true) &&
+                url.endsWith(".apk", ignoreCase = true)
+            ) {
+                apkUrl = url
+                break
+            }
+        }
+        val finalUrl = apkUrl ?: return null
+        return CachedEmulatorRelease(
+            packageName = entry.packageName,
+            latestVersionName = rev,
+            latestVersionCode = extractNumericVersionKey(rev),
+            downloadUrl = finalUrl,
+            etag = etag,
+            checkedAtMs = nowMs,
+        )
+    }
+
+    /** Resolves the latest official non-VR PPSSPP Android APK from ppsspp.org/download/ (INV-ONB-19). */
+    internal fun parsePpssppDownloadHtml(
+        entry: EmulatorReleaseEntry,
+        html: String,
+        etag: String?,
+        nowMs: Long,
+    ): CachedEmulatorRelease? {
+        val best = PPSSPP_APK_LINK.findAll(html)
+            .map { it.groupValues[1].replace('_', '.') to it.value }
+            .distinctBy { it.first }
+            .maxWithOrNull { a, b -> compareVersionStrings(a.first, b.first) }
+            ?: return null
+        return CachedEmulatorRelease(
+            packageName = entry.packageName,
+            latestVersionName = best.first,
+            latestVersionCode = extractNumericVersionKey(best.first),
+            downloadUrl = best.second,
+            etag = etag,
+            checkedAtMs = nowMs,
+        )
     }
 
     /** Convenience wrapper returning the parsed release when found, or null on 304/offline/error. */

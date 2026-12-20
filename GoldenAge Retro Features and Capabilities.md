@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.34.1.6 · build 50**. The [release notes](docs/releases/v1.34.1.6.md) identify the signed APK, checksum and release checks.
 
-**Current source: Version 1.34.1.8 · build 52.** See the [build 52 source notes](docs/releases/build52.md) for platform-selectable post-scan Free Box Art with inline storage caps, scanned-platforms-only Emulator Setup (RetroArch #1 + top standalones), failure-first broken-link guards, and cleaner Android game filtering (`INV-ONB-01..18`).
+**Current source: Version 1.34.1.9 · build 53.** See the [build 53 source notes](docs/releases/build53.md) for 1-tap direct cert-pinned official APK installation for RetroArch (64-bit), Dolphin, and PPSSPP (bypassing web pages automatically as new upstream builds ship), plus platform-selectable post-scan Free Box Art and scanned-platforms-only Emulator Setup (`INV-ONB-01..19`).
 
 ## Explore the features
 

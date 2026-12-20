@@ -192,7 +192,14 @@ internal object EmulatorPackageInstaller {
         return context.getString(R.string.emu_install_pending, pending.label)
     }
 
-    /** True only for vetted GitHub release/asset HTTPS hosts on default port 443 with no userinfo/fragment (DEF-08). */
+    /** Vetted official upstream emulator CDN hosts paired with mandatory SHA-256 cert pinning (INV-916, INV-ONB-19). */
+    internal val OFFICIAL_EMULATOR_DOWNLOAD_HOSTS = setOf(
+        "buildbot.libretro.com",
+        "dl.dolphin-emu.org",
+        "www.ppsspp.org",
+    )
+
+    /** True only for vetted GitHub or official emulator CDN HTTPS hosts on port 443 with no userinfo/fragment. */
     internal fun isAllowedDownloadUrl(url: String): Boolean {
         val uri = try {
             URI(url)
@@ -207,7 +214,8 @@ internal object EmulatorPackageInstaller {
         val host = target.host.lowercase()
         return host == ReleaseFeed.DOWNLOAD_HOST ||
             host == ReleaseFeed.API_HOST ||
-            host in ReleaseFeed.ASSET_HOSTS
+            host in ReleaseFeed.ASSET_HOSTS ||
+            host in OFFICIAL_EMULATOR_DOWNLOAD_HOSTS
     }
 
     sealed interface Result {
