@@ -21,4 +21,5 @@ SPDX-License-Identifier: Apache-2.0
     <string name="quick_scan_partial">First folder saved. Choose a folder on the second drive to scan both.</string>
     <string name="quick_scan_continue">Choose second folder</string>
     <string name="quick_scan_failed">Couldn’t start the scan. Check the drive and folder access.</string>
+    <string name="quick_scan_fetch_free_art">Fetch Free Box Art (Libretro)</string>
 </resources>

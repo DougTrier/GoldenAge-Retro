@@ -87,14 +87,20 @@ internal object DeviceStorageProbe {
         if (!drive.volumeId.matches(Regex("[a-zA-Z0-9_-]+")) ||
             drive.isPrimary != drive.volumeId.equals("primary", ignoreCase = true)) return null
         val root = drive.rootDir ?: return null
-        // Games takes precedence over the empty ROMs folder some devices ship with.
-        // Scoped storage can hide even an existing directory. DocumentsUI resolves the hint.
-        val hint = listOf("Games", "games", "ROMs", "Roms", "roms", "Emulation/roms").firstOrNull { path ->
+        // INV-ONB-04: Prefer an existing non-empty game directory (so a populated ROMs folder beats an empty
+        // Games folder), falling back to the first existing directory (Games before ROMs), then "Games".
+        val candidates = listOf("Games", "games", "ROMs", "Roms", "roms", "Emulation/roms")
+        val existing = candidates.mapNotNull { path ->
             val child = File(root, path)
-            try { child.isDirectory && child.canonicalFile == File(root.canonicalFile, path) }
-            catch (_: java.io.IOException) { false }
-            catch (_: SecurityException) { false }
-        } ?: "Games"
+            val valid = try { child.isDirectory && child.canonicalFile == File(root.canonicalFile, path) }
+                catch (_: java.io.IOException) { false }
+                catch (_: SecurityException) { false }
+            if (valid) path to child else null
+        }
+        val nonEmpty = existing.firstOrNull { (_, dir) ->
+            try { !dir.list().isNullOrEmpty() } catch (_: SecurityException) { false }
+        }
+        val hint = nonEmpty?.first ?: existing.firstOrNull()?.first ?: "Games"
         return DetectedFolderCandidate(drive.label, drive.volumeId, hint, drive.isPrimary)
     }
 

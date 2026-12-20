@@ -67,12 +67,14 @@ TURNTABLE_REPLAYS = {
 }
 HOP_TEST_CLASS = "com.goldenageretro.launcher.hop.HopBuild43Test"
 FA_APP_TEST_CLASS = "com.goldenageretro.launcher.ForensicAuditBehavioralRegressionTest"
+ONB_TEST_CLASS = "com.goldenageretro.launcher.OperationFastSetupBehavioralRegressionTest"
 FA_PERSIST_TEST_CLASS = "com.goldenageretro.persistence.ForensicPersistenceBehavioralRegressionTest"
 FA_BBS_TEST_CLASS = "com.goldenageretro.bbs.ForensicBbsBehavioralRegressionTest"
 FA_BBS_ANDROID_TEST_CLASS = "com.goldenageretro.bbs.android.VoiceAudioLifecycleTest"
 GB_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{GB_TEST_CLASS}.xml"
 EX_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{EX_TEST_CLASS}.xml"
 FA_APP_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{FA_APP_TEST_CLASS}.xml"
+ONB_JUNIT_XML = ROOT / f"app/build/test-results/testDebugUnitTest/TEST-{ONB_TEST_CLASS}.xml"
 FA_PERSIST_JUNIT_XML = ROOT / f"core/persistence/build/test-results/testDebugUnitTest/TEST-{FA_PERSIST_TEST_CLASS}.xml"
 FA_BBS_JUNIT_XML = ROOT / f"bbs/build/test-results/test/TEST-{FA_BBS_TEST_CLASS}.xml"
 FA_BBS_ANDROID_JUNIT_XML = ROOT / f"bbs/android/build/test-results/testDebugUnitTest/TEST-{FA_BBS_ANDROID_TEST_CLASS}.xml"
@@ -781,6 +783,8 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
         EX_TEST_CLASS,
         "--tests",
         FA_APP_TEST_CLASS,
+        "--tests",
+        ONB_TEST_CLASS,
         "--tests", HOP_TEST_CLASS,
         "--tests", PLAYER_TEST_CLASS,
         *(arg for name in TURNTABLE_REPLAYS for arg in ("--tests", name)),
@@ -835,10 +839,25 @@ def run_jvm_behavioral_suite() -> tuple[int, int, int]:
          "newDecoderOnSameSide", "closingDuringDigitalLoad", "pausedClockDoesNotAdvance"],
         exact=MUSIC_WATCH_REPLAYS,
     )
+    fa_app += _verify_junit_receipt(ONB_JUNIT_XML, [f"onb{i:02d}_" for i in range(1, 7)])
     fa_persist = _verify_junit_receipt(FA_PERSIST_JUNIT_XML, ["fa01_", "fa02_"])
     fa_bbs = _verify_junit_receipt(FA_BBS_JUNIT_XML, ["fa18_", "fa19_", "fd09_"])
     fa_bbs_android = _verify_junit_receipt(FA_BBS_ANDROID_JUNIT_XML, ["fd10_"])
     return gb_total, ex_total, fa_app + fa_persist + fa_bbs + fa_bbs_android
+
+
+def verify_onboarding_surface_invariants() -> None:
+    """Deterministic checks for INV-ONB-05 (Libretro surfaced in Online services) and INV-ONB-06 (app_name casing)."""
+    strings_xml = (ROOT / "app/src/main/res/values/strings.xml").read_text(encoding="utf-8")
+    if '<string name="app_name">GoldenAge Retro</string>' not in strings_xml:
+        raise AssertionError("INV-ONB-06 violation: app_name in strings.xml must be 'GoldenAge Retro'")
+    if 'name="scraper_free_art_ready"' not in strings_xml:
+        raise AssertionError("INV-ONB-05 violation: scraper_free_art_ready string missing from strings.xml")
+    scraper_panel = (
+        ROOT / "app/src/main/java/com/goldenageretro/launcher/scrape/ScraperPanel.kt"
+    ).read_text(encoding="utf-8")
+    if "R.string.scraper_free_art_ready" not in scraper_panel:
+        raise AssertionError("INV-ONB-05 violation: ScraperPanel.kt must display R.string.scraper_free_art_ready")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -846,6 +865,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sqlite-only", action="store_true", help="Run only the in-memory SQLite and Node.js replays")
     args = parser.parse_args(argv)
 
+    verify_onboarding_surface_invariants()
     src = INDEX_DB_KT.read_text(encoding="utf-8")
     verify_music_search(src)
     verify_sqlite_browse_and_discover(src)

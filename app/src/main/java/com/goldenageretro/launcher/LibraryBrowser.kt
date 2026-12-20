@@ -609,6 +609,18 @@ private fun LibraryBrowserHostWiring(
         ) return
         s.platformOwner.abandonOpening(); s.jumpOwner.pause(); vm.setSelecting(true)
     }
+    // INV-ONB-01: Back/B on MainActivity dismisses open companion Game Details instead of exiting the app.
+    BackHandler(
+        enabled = shouldDismissViewingOnBack(
+            viewing = s.viewing,
+            playWithDialogOpen = s.playWithSlot.dialogOpen,
+            selecting = ui.selecting,
+            lettersShown = s.matchSort.lettersShown,
+        ),
+    ) {
+        vm.onCloseViewing()
+        s.viewing = null
+    }
     BackHandler(enabled = s.matchSort.lettersShown) { s.jumpOwner.pause(); s.matchSort.hideLetters(); s.letter = null }
     BackHandler(enabled = ui.selecting) { if (s.hostView.hasWindowFocus()) onEndSelecting() }
     val controllers = rememberLibraryBrowserControllers(
@@ -904,3 +916,15 @@ private fun rememberLibraryBrowserControllers(
     SideEffect { shelfActions.host = shelfActionsHost }
     return LibraryBrowserControllers(playWithController, shelfActions, ::ownChange)
 }
+
+/**
+ * INV-ONB-01: When companion Game Details is open (`viewing != null`) and no higher-priority local
+ * modal or selection mode is active, Back / controller B on MainActivity must close Game Details
+ * instead of exiting the launcher.
+ */
+internal fun shouldDismissViewingOnBack(
+    viewing: String?,
+    playWithDialogOpen: Boolean,
+    selecting: Boolean,
+    lettersShown: Boolean,
+): Boolean = viewing != null && !playWithDialogOpen && !selecting && !lettersShown

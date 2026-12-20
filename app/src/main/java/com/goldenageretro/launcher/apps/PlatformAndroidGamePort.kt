@@ -120,6 +120,7 @@ internal class PlatformAndroidGamePort(context: Context) : NativeAndroidGamePort
         val info = launcher.getApplicationInfo(component.packageName, 0, user) ?: return null
         check(info.packageName == component.packageName) { "Application package mismatch" }
         if (Build.VERSION.SDK_INT >= 35 && info.isArchived) return null
+        if (requireGame && isExcludedFromAutoAndroidGames(component.packageName, homeLauncherPackages())) return null
         @Suppress("DEPRECATION")
         val isGameTagged = info.category == ApplicationInfo.CATEGORY_GAME ||
             (info.flags and ApplicationInfo.FLAG_IS_GAME) != 0
@@ -143,4 +144,42 @@ internal class PlatformAndroidGamePort(context: Context) : NativeAndroidGamePort
         }
         return if (exported) info else null
     }
+
+    /** Queries public Home/launcher packages via the manifest's existing CATEGORY_HOME <queries> filter (INV-ONB-03). */
+    private fun homeLauncherPackages(): Set<String> {
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val matches = try { packages.queryIntentActivities(homeIntent, 0) } catch (_: RuntimeException) { emptyList() }
+        require(matches.size <= 8192) { "Home launcher inventory exceeds bound" }
+        return matches.mapNotNull { it.activityInfo?.packageName }.toSet()
+    }
 }
+
+/**
+ * INV-ONB-03: All Android Home launchers (discovered dynamically via CATEGORY_HOME) plus known competing
+ * frontends and file managers that declare Android's game category are excluded from automatic Android-game
+ * discovery (manual user-added apps via INV-503 remain allowed).
+ */
+internal val EXCLUDED_AUTO_ANDROID_GAME_PACKAGES: Set<String> = setOf(
+    "org.es_de.frontend",
+    "com.magneticchen.daijishou",
+    "com.digdroid.alman.dig",
+    "org.pegasus_frontend.android",
+    "com.beacon.launcher",
+    "com.rd.beacon",
+    "com.resetcollection.app",
+    "com.proudpixel.consolelauncher",
+    "com.mixplorer",
+    "com.mixplorer.beta",
+    "com.mixplorer.silver",
+    "com.speedsoftware.rootexplorer",
+    "com.ghisler.android.TotalCommander",
+    "pl.solidexplorer2",
+    "com.alphainventor.filemanager",
+)
+
+internal fun isExcludedFromAutoAndroidGames(
+    packageName: String,
+    homeLauncherPackages: Set<String> = emptySet(),
+): Boolean = packageName in homeLauncherPackages ||
+    packageName in EXCLUDED_AUTO_ANDROID_GAME_PACKAGES ||
+    packageName.startsWith("com.mixplorer.")

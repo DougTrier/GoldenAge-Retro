@@ -386,6 +386,7 @@ internal fun GameSettingsWindow(theme: Theme, heading: String, game: LibraryGame
     actions: List<GridAction>, onChoose: (GridAction) -> Unit, onClose: () -> Unit) {
     val opening = remember { Any() }
     val press = remember { DialogPress { opening } }
+    val primaryAction = remember { FocusRequester() }
     val close = remember { FocusRequester() }
     DisposableEffect(Unit) { onDispose { press.ended() } }
     CompanionDialog(onDismissRequest = { press.token(opening)?.let { onClose() } }, dismissOnClickOutside = false) {
@@ -401,13 +402,16 @@ internal fun GameSettingsWindow(theme: Theme, heading: String, game: LibraryGame
                 Box(Modifier.weight(1f, fill = false)) {
                     Column(Modifier.verticalScroll(scroll), verticalArrangement = Arrangement.spacedBy(theme.tight())) {
                         Copy(heading, theme, MetricRole.HEAD, ColorRole.ACCENT, maxLines = 2)
-                        actions.chunked(columns).forEach { row ->
+                        actions.chunked(columns).forEachIndexed { rowIndex, row ->
                             Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min),
                                 horizontalArrangement = Arrangement.spacedBy(theme.tight())) {
-                                row.forEach { action ->
+                                row.forEachIndexed { colIndex, action ->
+                                    val firstMod = if (rowIndex == 0 && colIndex == 0) {
+                                        Modifier.fillMaxHeight().focusRequester(primaryAction)
+                                    } else Modifier.fillMaxHeight()
                                     Box(Modifier.weight(1f).fillMaxHeight()) {
                                         OwnedRow(theme, opening, onPress = { if (mine(it)) onChoose(action) },
-                                            modifier = Modifier.fillMaxHeight()) {
+                                            modifier = firstMod) {
                                             Box(Modifier.clearAndSetSemantics {}) {
                                                 Copy(action.icon, theme, MetricRole.BODY, ColorRole.ACCENT,
                                                     weight = 700, maxLines = 1)
@@ -439,9 +443,14 @@ internal fun GameSettingsWindow(theme: Theme, heading: String, game: LibraryGame
                 }
             }
         }
-        LaunchedEffect(Unit) { com.goldenageretro.launcher.apps.focusIfPossible(close) }
+        // INV-ONB-02: DialogPress already guards against stale opening presses; focus the first action (Free box art).
+        val target = if (gameSettingsInitialFocusIsPrimary(actions.size)) primaryAction else close
+        LaunchedEffect(actions.isNotEmpty()) { com.goldenageretro.launcher.apps.focusIfPossible(target) }
     }
 }
+
+/** Deterministic initial focus policy for [GameSettingsWindow] (INV-ONB-02). */
+internal fun gameSettingsInitialFocusIsPrimary(actionCount: Int): Boolean = actionCount > 0
 
 /** A settings row keeps this width; narrower than two of them, the window is one column. */
 internal val SETTINGS_CELL_MIN = 200.dp

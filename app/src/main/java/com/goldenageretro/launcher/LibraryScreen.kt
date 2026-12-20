@@ -186,6 +186,25 @@ internal fun LibraryScreen(theme: Theme, folders: LibraryFolderSelection?, scans
     val openFinishedLibrary = openLibrary?.takeIf {
         !scanning && canOpenScannedLibrary(scanStatus, stored, savedView?.needsRepair, result)
     }
+    // INV-ONB-04: Automatically drop into the Library right after the first scan publishes games.
+    var sawFirstRunScan by rememberSaveable { mutableStateOf(false) }
+    var autoOpenedFirstScan by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(firstRun, scanning, stored?.visibleCount) {
+        if (firstRun || (scanning && (stored == null || stored.visibleCount == 0L))) sawFirstRunScan = true
+    }
+    LaunchedEffect(sawFirstRunScan, autoOpenedFirstScan, scanning, scanStatus, openFinishedLibrary != null) {
+        if (shouldAutoOpenFirstScanLibrary(
+                sawFirstRunScan = sawFirstRunScan,
+                alreadyAutoOpened = autoOpenedFirstScan,
+                scanning = scanning,
+                scanStatus = scanStatus,
+                canOpen = openFinishedLibrary != null,
+            )
+        ) {
+            autoOpenedFirstScan = true
+            openFinishedLibrary?.invoke()
+        }
+    }
     val actions: (@Composable androidx.compose.foundation.layout.RowScope.() -> Unit)? = when {
             scans == null -> null
             owner != null -> ({
@@ -259,6 +278,16 @@ internal fun canOpenScannedLibrary(
         (result == null || result == LibraryFolderSelectionResult.Cancelled)
     else -> false
 }
+
+/** INV-ONB-04: First-run scan transitions straight to Library once published, removing an extra dead-stop tap. */
+internal fun shouldAutoOpenFirstScanLibrary(
+    sawFirstRunScan: Boolean,
+    alreadyAutoOpened: Boolean,
+    scanning: Boolean,
+    scanStatus: LibraryScanStatus?,
+    canOpen: Boolean,
+): Boolean = sawFirstRunScan && !alreadyAutoOpened && !scanning && canOpen &&
+    scanStatus is LibraryScanStatus.Published
 
 /**
  * The library panel's heading and lines for the current state. A finished scan's result stays hidden while a new scan

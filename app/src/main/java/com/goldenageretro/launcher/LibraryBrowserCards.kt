@@ -366,9 +366,19 @@ private fun ShelfCardArtwork(
     }
 }
 
-private data class ShelfFooterText(val nameAbove: Boolean, val details: String)
+/** Resolved footer title & subtitle for [ShelfCardFooter] (INV-ONB-06: numbered row always keeps game title). */
+internal data class ShelfCardFooterText(val title: String, val subtitle: String)
 
-/** Only a confirmed absence of artwork moves the name above the footer. A pending load keeps it below. */
+internal fun shelfCardFooterText(title: String, system: String, qualifiers: String?): ShelfCardFooterText =
+    ShelfCardFooterText(
+        title = title,
+        subtitle = listOfNotNull(system.takeIf { it.isNotBlank() }, qualifiers?.takeIf { it.isNotBlank() })
+            .joinToString(" · "),
+    )
+
+private data class ShelfFooterDetails(val details: String)
+
+/** INV-ONB-06: Always show the game title on the numbered footer row so art and no-art cards stay uniform. */
 @Composable
 private fun ShelfCardFooter(
     theme: Theme,
@@ -384,13 +394,13 @@ private fun ShelfCardFooter(
         derivedStateOf(structuralEqualityPolicy()) {
             val loaded = card.value
             val media = if (unavailable) null else loaded?.media
-            ShelfFooterText(loaded != null && loaded.picture == null,
-                listOfNotNull(media?.year, media?.publisher).joinToString(" · "))
+            ShelfFooterDetails(listOfNotNull(media?.year, media?.publisher).joinToString(" · "))
         }
     }
+    val heading = shelfCardFooterText(label.title, system, label.qualifiers)
     LibraryCardFooter(
-        theme, if (text.nameAbove) system else label.title, ordinal,
-        subtitle = listOfNotNull(if (text.nameAbove) null else system, label.qualifiers).joinToString(" · "),
+        theme, heading.title, ordinal,
+        subtitle = heading.subtitle,
         details = if (unavailable) stringResource(R.string.browser_unavailable_game) else text.details,
         leadingAction = leadingAction,
         actions = actions,

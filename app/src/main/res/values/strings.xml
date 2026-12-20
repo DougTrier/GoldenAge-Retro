@@ -22,7 +22,8 @@ SPDX-License-Identifier: Apache-2.0
     <string name="selection266_clear">Clear selection</string>
     <string name="selection266_details">Details</string>
     <string name="selection266_scrape_unavailable">Stopped because the selected games could not be read. Saved media is kept.</string>
-    <string name="app_name">Goldenage Retro</string>
+    <!-- INV-ONB-06: Consistent GoldenAge Retro brand casing across installer, permissions, and launcher icon. -->
+    <string name="app_name">GoldenAge Retro</string>
     <!-- The header wordmark's lettering: the A capital so it is drawn in the G's stripes (Doug, 2026-09-28). -->
     <string name="brand_wordmark" translatable="false">GoldenAge Retro</string>
     <string name="folder_status_loading">Checking saved folder access…</string>
@@ -79,9 +80,9 @@ SPDX-License-Identifier: Apache-2.0
     <!-- Proposed wording for Doug's review (IMPLEMENTATION-BASELINE-32) -->
     <string name="scan_status_up_to_date">Your library is up to date. Nothing changed in your folders. Games: %1$d · Unavailable: %2$d · Review: %3$d.</string>
     <string name="scan_status_store_changed">Saved scan state changed. No scan result was applied.</string>
-    <string name="scan_channel_name">Goldenage Retro scans</string>
-    <string name="scan_channel_description">Shows Goldenage Retro scanning your game folders, with a Stop button.</string>
-    <string name="scan_notification_title">Goldenage Retro is scanning your games</string>
+    <string name="scan_channel_name">GoldenAge Retro scans</string>
+    <string name="scan_channel_description">Shows GoldenAge Retro scanning your game folders, with a Stop button.</string>
+    <string name="scan_notification_title">GoldenAge Retro is scanning your games</string>
     <string name="scan_notification_starting">Updating your library…</string>
     <plurals name="scan_notification_files">
         <item quantity="one">%1$s file checked</item>
@@ -383,7 +384,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="tile_counting">Counting…</string>
     <string name="tile_count_failed">Couldn\'t count right now</string>
     <string name="tile_home">Android Home</string>
-    <string name="tile_home_line">Make Goldenage Retro your Home screen, or change back</string>
+    <string name="tile_home_line">Make GoldenAge Retro your Home screen, or change back</string>
     <string name="tile_home_state">Opens Android settings</string>
     <string name="tile_advanced_line">Clear the games database</string>
     <string name="scraper_title">ScreenScraper</string>
@@ -391,7 +392,8 @@ SPDX-License-Identifier: Apache-2.0
     <string name="scraper_tile_off">Not signed in</string>
     <string name="scraper_tile_on">Signed in</string>
     <string name="scraper_message">Log into your ScreenScraper account</string>
-    <string name="scraper_not_in_build">ScreenScraper is not available in this build of Goldenage Retro.</string>
+    <string name="scraper_not_in_build">ScreenScraper is not available in this build of GoldenAge Retro.</string>
+    <string name="scraper_free_art_ready">Free box art (Libretro) is built in — no account needed. Fetch for a game in Details › Settings, or for a whole system from the platform menu.</string>
     <string name="scraper_free_art_instead">Use Free box art. ScreenScraper is unavailable in this build.</string>
     <string name="scraper_user">User name</string>
     <string name="scraper_password">Password</string>

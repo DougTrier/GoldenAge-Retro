@@ -202,6 +202,7 @@ internal fun LibraryPlayWithDialog(theme: Theme, sheet: LibraryPlayWithSheet, ti
     onCoreAccess: ((Any, RetroArchCoreAccessRequest) -> Unit)? = null,
     providerContent: (@Composable (Any) -> Unit)? = null) {
     val rendered = sheet.token
+    val primaryAction = remember { FocusRequester() }
     val close = remember { FocusRequester() }
     val press = sheet.press
     CompanionDialog(onDismissRequest = { press.token(rendered)?.let(onClose) },
@@ -233,6 +234,7 @@ internal fun LibraryPlayWithDialog(theme: Theme, sheet: LibraryPlayWithSheet, ti
                     if (sheet.quick) Copy(stringResource(R.string.play_with_quick), theme)
                     if (providerContent != null) providerContent(rendered)
                     else PlayWithBody(theme, sheet.state, rendered,
+                        primaryFocus = primaryAction,
                         onPick = { token, option -> inFront(token) { onPick(it, option) } },
                         onConfirm = { token -> inFront(token, onConfirm) },
                         onScope = { token, scope -> inFront(token) { onScope(it, scope) } },
@@ -245,9 +247,36 @@ internal fun LibraryPlayWithDialog(theme: Theme, sheet: LibraryPlayWithSheet, ti
                 }
             }
         }
-        // Close takes focus first, so nothing is chosen by the press that opened the sheet.
-        LaunchedEffect(close) { focusIfPossible(close) }
+        // INV-ONB-02: DialogPress already guards against stale opening presses, so focus the primary CTA when ready.
+        val focusTarget = playWithInitialFocusTarget(sheet.state, hasCoreAccess = onCoreAccess != null)
+        LaunchedEffect(sheet.token, focusTarget) {
+            val target = if (focusTarget == PlayWithFocusTarget.PrimaryAction) primaryAction else close
+            focusIfPossible(target)
+        }
     }
+}
+
+/** Deterministic initial focus target for [LibraryPlayWithDialog] (INV-ONB-02). */
+internal enum class PlayWithFocusTarget { PrimaryAction, Close }
+
+internal fun playWithInitialFocusTarget(
+    state: LibraryPlayWithState,
+    hasCoreAccess: Boolean = true,
+): PlayWithFocusTarget = when (state) {
+    is LibraryPlayWithState.Ready -> {
+        val hasPickable = state.choices.options.any { it.fingerprint != null }
+        val hasCoreVerify = hasCoreAccess && state.choices.coreAccessRequests.isNotEmpty()
+        if (hasPickable || hasCoreVerify) PlayWithFocusTarget.PrimaryAction else PlayWithFocusTarget.Close
+    }
+    is LibraryPlayWithState.Review,
+    is LibraryPlayWithState.SavedNotSent,
+    is LibraryPlayWithState.ChoiceFailed,
+    LibraryPlayWithState.ChoiceChanged,
+    LibraryPlayWithState.Unavailable -> PlayWithFocusTarget.PrimaryAction
+    is LibraryPlayWithState.Provider,
+    LibraryPlayWithState.Loading,
+    is LibraryPlayWithState.PendingChoice,
+    is LibraryPlayWithState.Dispatching -> PlayWithFocusTarget.Close
 }
 
 /**
@@ -259,35 +288,51 @@ internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: A
     onConfirm: (Any) -> Unit, onScope: (Any, LaunchChoiceScope) -> Unit, onAsk: (Any) -> Unit,
     onRetryRead: (Any) -> Unit,
     onCoreAccess: ((Any, RetroArchCoreAccessRequest) -> Unit)? = null,
-    showSetup: Boolean = true) {
+    showSetup: Boolean = true,
+    primaryFocus: FocusRequester? = null) {
     when (state) {
         is LibraryPlayWithState.Provider -> Copy(stringResource(R.string.provider847_unreadable), theme)
         LibraryPlayWithState.Loading -> Copy(stringResource(R.string.play_with_loading), theme, color = ColorRole.MUTED)
         LibraryPlayWithState.Unavailable -> {
             Copy(stringResource(R.string.play_with_unavailable), theme, color = ColorRole.ACCENT)
             Copy(stringResource(R.string.library260_play_with_unreadable), theme, MetricRole.CAPTION, ColorRole.MUTED)
-            OwnedAction(stringResource(R.string.play_with_retry), theme, rendered) { onRetryRead(it) }
+            val retryMod = primaryFocus?.let { Modifier.focusRequester(it) } ?: Modifier
+            OwnedAction(stringResource(R.string.play_with_retry), theme, rendered, modifier = retryMod) {
+                onRetryRead(it)
+            }
         }
         is LibraryPlayWithState.Ready -> {
             // Put playable emulators first so 5+ choices fit above the fold; show notes first only when empty.
             if (state.choices.options.isEmpty()) OptionNotes(theme, state.choices)
             val recommended = state.choices.options.filter { it.recommended }
-            val alternatives = if (recommended.isNotEmpty()) state.choices.options.filter { !it.recommended } else state.choices.options
+            val alternatives = if (recommended.isNotEmpty()) {
+                state.choices.options.filter { !it.recommended }
+            } else state.choices.options
+            var assignedPrimary = false
+            fun nextPrimaryModifier(eligible: Boolean): Modifier {
+                if (!eligible || assignedPrimary || primaryFocus == null) return Modifier
+                assignedPrimary = true
+                return Modifier.focusRequester(primaryFocus)
+            }
 
             if (recommended.isNotEmpty()) {
-                Copy(stringResource(R.string.emulator280_recommended), theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600)
+                Copy(stringResource(R.string.emulator280_recommended), theme, MetricRole.CAPTION, ColorRole.FOCUS,
+                    weight = 600)
                 recommended.forEach { option ->
                     val onOption = if (option.fingerprint != null) ({ t: Any -> onPick(t, option) }) else null
-                    OwnedRow(theme, rendered, onPress = onOption, primary = option.current) {
+                    OwnedRow(theme, rendered, onPress = onOption, primary = option.current,
+                        modifier = nextPrimaryModifier(onOption != null)) {
                         OptionLine(theme, option, if (option.fingerprint != null) ColorRole.TEXT else ColorRole.MUTED)
                     }
                 }
             }
             if (alternatives.isNotEmpty()) {
-                Copy(stringResource(R.string.emulator280_installed_alternatives), theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600)
+                Copy(stringResource(R.string.emulator280_installed_alternatives), theme, MetricRole.CAPTION,
+                    ColorRole.FOCUS, weight = 600)
                 alternatives.forEach { option ->
                     val onOption = if (option.fingerprint != null) ({ t: Any -> onPick(t, option) }) else null
-                    OwnedRow(theme, rendered, onPress = onOption, primary = option.current) {
+                    OwnedRow(theme, rendered, onPress = onOption, primary = option.current,
+                        modifier = nextPrimaryModifier(onOption != null)) {
                         OptionLine(theme, option, if (option.fingerprint != null) ColorRole.TEXT else ColorRole.MUTED)
                     }
                 }
@@ -301,7 +346,8 @@ internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: A
             }
             if (onCoreAccess != null && state.choices.coreAccessRequests.isNotEmpty()) {
                 state.choices.coreAccessRequests.forEach { request ->
-                    OwnedRow(theme, rendered, onPress = { onCoreAccess(it, request) }) {
+                    OwnedRow(theme, rendered, onPress = { onCoreAccess(it, request) },
+                        modifier = nextPrimaryModifier(true)) {
                         Box(Modifier.weight(1f)) {
                             Copy(request.label, theme, color = ColorRole.TEXT, maxLines = 3)
                         }
@@ -328,7 +374,9 @@ internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: A
             }
             // Play first (INV-623): below the choices it was out of sight on the Thor's screen, and "Just this game"
             // seemed to do nothing (Oct 27 run). The choices below it apply to this Play.
-            OwnedAction(stringResource(R.string.launch264_confirm, state.option.label), theme, rendered, primary = true) {
+            val confirmMod = primaryFocus?.let { Modifier.focusRequester(it) } ?: Modifier
+            OwnedAction(stringResource(R.string.launch264_confirm, state.option.label), theme, rendered, primary = true,
+                modifier = confirmMod) {
                 onConfirm(it)
             }
             Copy(stringResource(R.string.emulator280_remember_choice), theme, MetricRole.CAPTION, ColorRole.FOCUS, weight = 600)
@@ -365,16 +413,23 @@ internal fun PlayWithBody(theme: Theme, state: LibraryPlayWithState, rendered: A
         }
         is LibraryPlayWithState.ChoiceFailed -> {
             Copy(stringResource(R.string.launch264_uncertain), theme, color = ColorRole.ACCENT)
-            OwnedAction(stringResource(R.string.play_with_retry), theme, rendered, primary = true) { onConfirm(it) }
+            val retryMod = primaryFocus?.let { Modifier.focusRequester(it) } ?: Modifier
+            OwnedAction(stringResource(R.string.play_with_retry), theme, rendered, primary = true,
+                modifier = retryMod) { onConfirm(it) }
             OwnedAction(stringResource(R.string.launch264_refresh), theme, rendered) { onRetryRead(it) }
         }
         LibraryPlayWithState.ChoiceChanged -> {
             Copy(stringResource(R.string.launch264_changed), theme, color = ColorRole.ACCENT)
-            OwnedAction(stringResource(R.string.launch264_refresh), theme, rendered) { onRetryRead(it) }
+            val refreshMod = primaryFocus?.let { Modifier.focusRequester(it) } ?: Modifier
+            OwnedAction(stringResource(R.string.launch264_refresh), theme, rendered, modifier = refreshMod) {
+                onRetryRead(it)
+            }
         }
         is LibraryPlayWithState.SavedNotSent -> {
             Copy(stringResource(R.string.library260_play_with_saved_not_sent, state.option.label), theme, color = ColorRole.ACCENT)
-            OwnedAction(stringResource(R.string.launch264_confirm, state.option.label), theme, rendered, primary = true) {
+            val confirmMod = primaryFocus?.let { Modifier.focusRequester(it) } ?: Modifier
+            OwnedAction(stringResource(R.string.launch264_confirm, state.option.label), theme, rendered, primary = true,
+                modifier = confirmMod) {
                 onConfirm(it)
             }
         }

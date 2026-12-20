@@ -422,6 +422,8 @@ private fun ScraperEntryPane(theme: Theme, modifier: Modifier, compact: Boolean,
 
 @Composable
 private fun ColumnScope.ScraperAccountForm(theme: Theme, state: ScraperPageState) {
+        // INV-ONB-05: Always surface zero-account Free Box Art (Libretro) so users never think art is disabled.
+        ScraperReading(theme, stringResource(R.string.scraper_free_art_ready), ColorRole.FOCUS)
         Copy(stringResource(R.string.scraper_message), theme, MetricRole.CAPTION, ColorRole.MUTED)
         if (!ScreenScraperCredentials.available) ScraperReading(theme,
             stringResource(R.string.scraper_not_in_build), ColorRole.ACCENT)
