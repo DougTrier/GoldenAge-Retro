@@ -7,7 +7,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/DougTrier/GoldenAge-Retro)](https://github.com/DougTrier/GoldenAge-Retro/releases/latest)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [Emulators & Devices](#emulators--devices) · [Release Notes](docs/releases/v1.34.1.6.md) · [Website](https://dougtrier.github.io/GoldenAge-Retro-Website/) · [Get Help](SUPPORT.md)
+[Install](#install) · [Features](#features) · [Screenshots](#screenshots) · [Emulators & Devices](#emulators--devices) · [Release Notes](docs/releases/v1.34.1.10.md) · [Website](https://dougtrier.github.io/GoldenAge-Retro-Website/) · [Get Help](SUPPORT.md)
 
 </div>
 
@@ -19,7 +19,7 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 
 ## Install
 
-**Published download: Version 1.34.1.6 · build 50** · Android 11 or later (API 30+) · Signed APK (`38.6 MiB`)
+**Published download: Version 1.34.1.10 · build 54** · Android 11 or later (API 30+) · Signed APK (`38.7 MiB`)
 
 **Current source: Version 1.34.1.10 · build 54.** See the [build 54 source notes](docs/releases/build54.md) for the two-section Recommended vs. Other alternatives emulator list (putting the consensus #1 emulator per scanned system right at the top for instant Install → Install setup), direct cert-pinned official APK feeds for RetroArch, Dolphin, and PPSSPP, and platform-selectable Free Box Art (`INV-ONB-01..20`).
 
@@ -35,17 +35,17 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 <details>
 <summary><strong>Verify the download SHA-256 or update an existing installation</strong></summary>
 
-Compare the signed APK against the published [SHA-256 checksum][checksum] for **1.34.1.6 (build 50)**:
+Compare the signed APK against the published [SHA-256 checksum][checksum] for **1.34.1.10 (build 54)**:
 
 ```text
-fd3f72d4ba3055c0f2cd267e0dfd7abdd7657a4de53f1527ceaf393ca3d6f823
+52fe10dc76cc327f6f8838ac5a1c31ebd11678c9e206265ae82fed370e8bfb1b
 ```
 
 | Platform | Verification command |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.34.1.6-build50.apk` |
-| macOS | `shasum -a 256 GoldenAge-Retro-1.34.1.6-build50.apk` |
-| Linux | `sha256sum GoldenAge-Retro-1.34.1.6-build50.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\GoldenAge-Retro-1.34.1.10-build54.apk` |
+| macOS | `shasum -a 256 GoldenAge-Retro-1.34.1.10-build54.apk` |
+| Linux | `sha256sum GoldenAge-Retro-1.34.1.10-build54.apk` |
 
 **Updating:** Install the signed APK directly over your existing version to preserve your library, settings, collections, and themes. With update notices enabled, GoldenAge checks for new signed releases on launch and hourly while active — downloads and installs always require your confirmation (**Settings › Updates**).
 
@@ -149,6 +149,6 @@ Copyright © 2026 Doug Trier.
 - **Private BBS modules (`bbs/`):** [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt)
 - **Bundled fonts & attributions:** SIL Open Font License and third-party attributions listed in [NOTICE](NOTICE)
 
-[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.1.6%2B50/GoldenAge-Retro-1.34.1.6-build50.apk
-[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.1.6%2B50/GoldenAge-Retro-1.34.1.6-build50.apk.sha256
-[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.34.1.6%2B50
+[apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.1.10%2B54/GoldenAge-Retro-1.34.1.10-build54.apk
+[checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.1.10%2B54/GoldenAge-Retro-1.34.1.10-build54.apk.sha256
+[release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.34.1.10%2B54

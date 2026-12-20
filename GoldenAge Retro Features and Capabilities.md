@@ -8,7 +8,7 @@ screens. The local library, offline genre search and built-in Instructions work 
 computer or a server. Artwork downloads, external guides and connected services use a network when you choose
 them. Compatible emulators handle gameplay.
 
-**Published download: Version 1.34.1.6 · build 50**. The [release notes](docs/releases/v1.34.1.6.md) identify the signed APK, checksum and release checks.
+**Published download: Version 1.34.1.10 · build 54**. The [release notes](docs/releases/v1.34.1.10.md) identify the signed APK, checksum and release checks.
 
 **Current source: Version 1.34.1.10 · build 54.** See the [build 54 source notes](docs/releases/build54.md) for the two-section Recommended vs. Other alternatives emulator list (putting the consensus #1 emulator per scanned system right at the top for instant Install → Install setup), direct cert-pinned official APK feeds for RetroArch, Dolphin, and PPSSPP, and platform-selectable Free Box Art (`INV-ONB-01..20`).
 
