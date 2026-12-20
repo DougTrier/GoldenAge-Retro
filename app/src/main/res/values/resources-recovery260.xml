@@ -35,7 +35,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="recovery_screen_name_home">Change Home app</string>
     <string name="recovery_screen_name_settings">Android settings</string>
     <string name="recovery_screen_name_app_info">App info</string>
-    <string name="recovery_starting_title">Starting Goldenage Retro…</string>
+    <string name="recovery_starting_title">Starting GoldenAge Retro…</string>
     <string name="recovery_starting_body">Preparing to start. If startup takes a while or stops, safe recovery options remain available.</string>
     <string name="recovery_updating_title">Applying a library update</string>
     <string name="recovery_updating_body">This update happens once. Your library is being prepared for this version of Goldenage. Your game files and saves stay unchanged.</string>

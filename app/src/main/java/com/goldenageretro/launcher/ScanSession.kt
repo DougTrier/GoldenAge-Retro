@@ -207,6 +207,8 @@ internal object ScanSession {
                 if (successful) {
                     if (status is LibraryScanStatus.Published) {
                         GameArt.shared(app).onLibraryChanged()
+                        // INV-ONB-10: Start hands-free background Free Box Art (Libretro) once after first full scan.
+                        com.goldenageretro.launcher.setup.FirstRunAutoSetup.onScanFinished(app, platformId, status)
                     }
                     ContentHashWork.start(app)
                     // Non-blocking background maintenance after the user is already browsing (cancelled if a new scan

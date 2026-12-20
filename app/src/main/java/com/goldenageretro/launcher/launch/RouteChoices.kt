@@ -33,9 +33,15 @@ internal fun platformLaunchProblem(hasUsableRoute: Boolean, unresolved: Boolean,
  */
 internal enum class RouteChoiceReason { Unchosen, Current, SingleEmulator, AskEveryTime, ChosenMissing, InstallationChanged, ChosenCannotOpen }
 
-/** Routes are already in catalog order and filtered for the game, installed activity and available core. */
-internal fun automaticEmulatorDefault(options: List<RouteOption>): RouteOption? = options.firstOrNull()?.takeIf { first ->
-    options.all { it.packageName == first.packageName && it.fingerprint != null }
+/**
+ * Routes are already in catalog order and filtered for the game, installed activity and available core.
+ * INV-ONB-10: Auto-defaults when a single package is installed OR when a single clearly recommended
+ * route exists alongside non-recommended alternatives (always overridable via Play with...).
+ */
+internal fun automaticEmulatorDefault(options: List<RouteOption>): RouteOption? {
+    val first = options.firstOrNull() ?: return null
+    if (options.all { it.packageName == first.packageName && it.fingerprint != null }) return first
+    return options.filter { it.recommended && it.fingerprint != null }.singleOrNull()
 }
 
 /**
@@ -60,7 +66,9 @@ internal class RouteChoices internal constructor(val preferences: LaunchChoiceSn
     val missingCoresIn: List<String> = emptyList(),
     val platformProblem: PlatformLaunchProblem? = null) {
     val options: List<RouteOption> = Collections.unmodifiableList(ArrayList(offered))
-    val automaticDefault: RouteOption? get() = if (reason == RouteChoiceReason.SingleEmulator) options.firstOrNull() else null
+    val automaticDefault: RouteOption? get() = if (reason == RouteChoiceReason.SingleEmulator) {
+        automaticEmulatorDefault(options)
+    } else null
 
     /** Play, Controls and optional setup use the same installed route, including user-added cores. */
     val directPlayOption: RouteOption? get() {

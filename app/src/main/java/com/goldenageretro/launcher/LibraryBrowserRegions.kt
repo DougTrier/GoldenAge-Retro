@@ -49,6 +49,7 @@ import com.goldenageretro.persistence.LibraryGamePreview
 import com.goldenageretro.persistence.LibraryPageSession
 import com.goldenageretro.persistence.LibraryPages
 import com.goldenageretro.persistence.LibraryPlatformFilter
+import com.goldenageretro.persistence.LibraryScanStatus
 import com.goldenageretro.persistence.ShelfChange
 import com.goldenageretro.persistence.providers.GameProviderKind
 import com.goldenageretro.theme.Theme
@@ -108,6 +109,18 @@ internal fun LibraryBrowserEffectsHost(
         onFinishRescan = vm::finishRescanIfCurrent,
         onClearTransient = vm::clearTransientIfCurrent,
     )
+    // INV-ONB-09: After a full scan publishes games, scroll back to Card #1 and focus it instead of stranding at #35.
+    var lastResetScanSeq by rememberSaveable { mutableStateOf<Long?>(null) }
+    LaunchedEffect(scanFinished?.sequence, currentCards().firstOrNull()?.gameId) {
+        val finished = scanFinished
+        val firstKey = currentCards().firstOrNull()?.gameId?.toString()
+        if (shouldResetGridToFirstGameAfterScan(finished, lastResetScanSeq) && firstKey != null) {
+            lastResetScanSeq = finished?.sequence
+            s.grid.scrollToItem(0)
+            vm.setAnchorFocusKey(firstKey)
+            com.goldenageretro.launcher.apps.focusIfPossible(s.anchorCardFocus)
+        }
+    }
     LibraryCatalogPagingEffects(
         context = s.context, catalog = catalog, browseView = browseView, pages = s.pages, grid = s.grid,
         localOnly = s.localOnly, liveLocalOnly = s::liveLocalOnly, accept = accept,
@@ -1001,3 +1014,16 @@ private fun rememberLibraryCardsActions(
         )
     }
 }
+
+/**
+ * INV-ONB-09: After a full library scan publishes games, reset grid scroll and focus back to Card #1
+ * so the user is never stranded mid-list (e.g., card #35) or trapped on the Search bar.
+ */
+internal fun shouldResetGridToFirstGameAfterScan(
+    finished: ScanSession.Finished?,
+    lastHandledSequence: Long?,
+): Boolean = finished != null &&
+    finished.sequence != lastHandledSequence &&
+    finished.platformId == null &&
+    finished.status is LibraryScanStatus.Published &&
+    finished.status.gameCount > 0L

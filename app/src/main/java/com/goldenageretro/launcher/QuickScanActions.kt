@@ -17,19 +17,24 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.goldenageretro.launcher.apps.focusIfPossible
 import com.goldenageretro.launcher.art.FreeArtBatch
 import com.goldenageretro.launcher.setup.DetectedFolderCandidate
 import com.goldenageretro.launcher.setup.DeviceStorageProbe
@@ -61,6 +66,7 @@ internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () 
     val drives = hints.orEmpty()
     val retry = plan.retry
     val owner = scan.owner
+    val primaryScanFocus = remember { FocusRequester() }
     val freeArt by FreeArtBatch.progress.collectAsState()
     val scope = rememberCoroutineScope()
     var artOfferDismissed by rememberSaveable { mutableStateOf(false) }
@@ -73,6 +79,17 @@ internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () 
     )
     // Keep permission actions out of the focus order until their drive and screen positions are known.
     if (hints == null && owner == null && retry == null && plan.pick == null) return
+    val autoFocusScanCta = shouldAutoFocusQuickScanCta(
+        drivesAvailable = drives.isNotEmpty(),
+        scanOwner = owner,
+        scanToken = plan.token,
+        retryPending = retry != null,
+        pickActive = plan.pick != null,
+    )
+    // INV-ONB-08: Pre-focus the primary Scan CTA on fresh launch so pressing A starts setup in 1 click.
+    LaunchedEffect(autoFocusScanCta, drives.size) {
+        if (autoFocusScanCta) focusIfPossible(primaryScanFocus)
+    }
     // Leave room for the entire first row under the pinned search header at large text sizes.
     val largeText = with(LocalDensity.current) { theme.metric(MetricRole.CAPTION).sp.toDp() >= 20.dp }
     val padding = if (largeText) 5.dp else 12.dp
@@ -108,7 +125,8 @@ internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () 
                             }
                         } else if (plan.token == null) {
                             if (drives.size == 2) {
-                                Action(stringResource(R.string.quick_scan_both), theme, primary = true) {
+                                Action(stringResource(R.string.quick_scan_both), theme, primary = true,
+                                    modifier = Modifier.focusRequester(primaryScanFocus)) {
                                     plan.begin(drives)
                                 }
                             }
@@ -120,8 +138,11 @@ internal fun QuickScanActions(theme: Theme, quick: QuickScan, onOpenFolders: () 
                                 }
                                 // INV-ONB-04: Show the real detected folder name so users trust the 2-tap QuickScan.
                                 val target = quickScanDriveTargetLabel(drive, name)
+                                val focusMod = if (drives.size == 1) {
+                                    Modifier.focusRequester(primaryScanFocus)
+                                } else Modifier
                                 Action(stringResource(R.string.quick_scan_drive, target), theme,
-                                    primary = drives.size == 1) {
+                                    primary = drives.size == 1, modifier = focusMod) {
                                     plan.begin(listOf(drive))
                                 }
                             }
@@ -175,3 +196,12 @@ internal fun shouldOfferQuickScanFreeArt(
     freeArtStarted: Boolean,
     dismissed: Boolean,
 ): Boolean = scanToken != null && scanOwner == null && !freeArtRunning && !freeArtStarted && !dismissed
+
+/** Pure policy for pre-focusing the primary QuickScan button on fresh launch (INV-ONB-08). */
+internal fun shouldAutoFocusQuickScanCta(
+    drivesAvailable: Boolean,
+    scanOwner: String?,
+    scanToken: String?,
+    retryPending: Boolean,
+    pickActive: Boolean,
+): Boolean = drivesAvailable && scanOwner == null && scanToken == null && !retryPending && !pickActive

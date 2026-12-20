@@ -170,15 +170,36 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(updateStatus) { onDispose { updateStatus.close() } }
             val updating by updateStatus.phase.collectAsState()
             val restoring by StartupPreparation.restoring.collectAsState()
+            var startupGraceElapsed by remember { mutableStateOf(false) }
+            LaunchedEffect(startup == null) {
+                if (startup == null) {
+                    startupGraceElapsed = false
+                    kotlinx.coroutines.delay(STARTUP_RECOVERY_GRACE_MS)
+                    startupGraceElapsed = true
+                }
+            }
             when (val current = startup) {
-                null, is PreparedStartup.Recovery -> RecoveryScreen(
-                    tryAgain = ::retryStartup,
-                    retryPending = retryPending,
-                    retryFailed = retryFailed,
-                    starting = current == null,
-                    restoring = restoring && current == null,
-                    upgrading = updating,
-                )
+                null, is PreparedStartup.Recovery -> {
+                    if (shouldShowStartupSplash(
+                            startupReady = false,
+                            startupFailed = current is PreparedStartup.Recovery,
+                            restoring = restoring,
+                            upgrading = updating != null,
+                            graceElapsed = startupGraceElapsed,
+                        )
+                    ) {
+                        CalmStartupSplash()
+                    } else {
+                        RecoveryScreen(
+                            tryAgain = ::retryStartup,
+                            retryPending = retryPending,
+                            retryFailed = retryFailed,
+                            starting = current == null,
+                            restoring = restoring && current == null,
+                            upgrading = updating,
+                        )
+                    }
+                }
                 is PreparedStartup.Ready -> {
                     LaunchedEffect(current) {
                         withFrameNanos { }

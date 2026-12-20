@@ -13,9 +13,11 @@ import com.goldenageretro.launcher.apps.isExcludedFromAutoAndroidGames
 import com.goldenageretro.launcher.launch.RouteChoiceReason
 import com.goldenageretro.launcher.launch.RouteChoices
 import com.goldenageretro.launcher.launch.RouteOption
+import com.goldenageretro.launcher.launch.automaticEmulatorDefault
 import com.goldenageretro.launcher.setup.DetectedDrive
 import com.goldenageretro.launcher.setup.DetectedFolderCandidate
 import com.goldenageretro.launcher.setup.DeviceStorageProbe
+import com.goldenageretro.launcher.setup.FirstRunAutoSetup
 import com.goldenageretro.persistence.LaunchChoiceScope
 import com.goldenageretro.persistence.LaunchChoiceSnapshot
 import com.goldenageretro.persistence.LaunchPreference
@@ -244,5 +246,151 @@ class OperationFastSetupBehavioralRegressionTest {
         val noRegion = shelfCardFooterText("Burnout Dominator", "PSP", null)
         assertEquals("Burnout Dominator", noRegion.title)
         assertEquals("PSP", noRegion.subtitle)
+    }
+
+    @Test
+    fun onb07_healthyColdStartupShowsCalmSplashBeforeRecoveryEscapes() {
+        // INV-ONB-07: Normal healthy startup shows calm branded splash; failures or stalls show RecoveryScreen.
+        assertTrue(
+            shouldShowStartupSplash(
+                startupReady = false,
+                startupFailed = false,
+                restoring = false,
+                upgrading = false,
+                graceElapsed = false,
+            ),
+        )
+        assertFalse(
+            shouldShowStartupSplash(
+                startupReady = false,
+                startupFailed = true,
+                restoring = false,
+                upgrading = false,
+                graceElapsed = false,
+            ),
+        )
+        assertFalse(
+            shouldShowStartupSplash(
+                startupReady = false,
+                startupFailed = false,
+                restoring = false,
+                upgrading = false,
+                graceElapsed = true,
+            ),
+        )
+        assertFalse(
+            shouldShowStartupSplash(
+                startupReady = false,
+                startupFailed = false,
+                restoring = true,
+                upgrading = false,
+                graceElapsed = false,
+            ),
+        )
+    }
+
+    @Test
+    fun onb08_freshLaunchAutoFocusesPrimaryQuickScanCta() {
+        // INV-ONB-08: Fresh launch pre-focuses Scan ROMs so pressing A starts setup in 1 click.
+        assertTrue(
+            shouldAutoFocusQuickScanCta(
+                drivesAvailable = true,
+                scanOwner = null,
+                scanToken = null,
+                retryPending = false,
+                pickActive = false,
+            ),
+        )
+        assertFalse(
+            shouldAutoFocusQuickScanCta(
+                drivesAvailable = false,
+                scanOwner = null,
+                scanToken = null,
+                retryPending = false,
+                pickActive = false,
+            ),
+        )
+        assertFalse(
+            shouldAutoFocusQuickScanCta(
+                drivesAvailable = true,
+                scanOwner = "scan-1",
+                scanToken = "scan-1",
+                retryPending = false,
+                pickActive = false,
+            ),
+        )
+    }
+
+    @Test
+    fun onb09_fullScanCompletionResetsGridAndFocusToCardOneOnce() {
+        // INV-ONB-09: Full scan publication scrolls back to Card #1 once and never re-triggers for same sequence.
+        val published = LibraryScanStatus.Published(
+            completeScope = true,
+            gameCount = 62L,
+            unavailableCount = 0L,
+            reviewCount = 0L,
+        )
+        val finished = ScanSession.Finished(status = published, files = 64L, sequence = 1L, platformId = null)
+        assertTrue(shouldResetGridToFirstGameAfterScan(finished, lastHandledSequence = null))
+        assertFalse(shouldResetGridToFirstGameAfterScan(finished, lastHandledSequence = 1L))
+        assertFalse(
+            shouldResetGridToFirstGameAfterScan(finished.copy(platformId = "dreamcast"), lastHandledSequence = null),
+        )
+    }
+
+    @Test
+    fun onb10_autoSetupTriggersFreeArtOnceAndAutoDefaultsUniqueRecommendedEmulator() {
+        // INV-ONB-10: First full scan triggers background Free Box Art once, and unique recommended route auto-plays.
+        val published = LibraryScanStatus.Published(
+            completeScope = true,
+            gameCount = 62L,
+            unavailableCount = 0L,
+            reviewCount = 0L,
+        )
+        assertTrue(
+            FirstRunAutoSetup.shouldTriggerAutoFreeArt(
+                platformScopedScan = false,
+                status = published,
+                alreadyTriggered = false,
+                freeArtRunning = false,
+            ),
+        )
+        assertFalse(
+            FirstRunAutoSetup.shouldTriggerAutoFreeArt(
+                platformScopedScan = false,
+                status = published,
+                alreadyTriggered = true,
+                freeArtRunning = false,
+            ),
+        )
+        assertFalse(
+            FirstRunAutoSetup.shouldTriggerAutoFreeArt(
+                platformScopedScan = true,
+                status = published,
+                alreadyTriggered = false,
+                freeArtRunning = false,
+            ),
+        )
+
+        val dolphinMain = RouteOption(
+            routeId = "dolphin.autostart",
+            label = "Dolphin Emulator",
+            current = false,
+            fingerprint = "fp-main",
+            recommended = true,
+            packageName = "org.dolphinemu.dolphinemu",
+        )
+        val dolphinLegacy = RouteOption(
+            routeId = "dolphin-handheld.autostart",
+            label = "Dolphin for Handheld",
+            current = false,
+            fingerprint = "fp-handheld",
+            recommended = false,
+            packageName = "org.dolphinemu.handheld",
+        )
+        assertEquals(dolphinMain, automaticEmulatorDefault(listOf(dolphinMain, dolphinLegacy)))
+
+        val secondRecommended = dolphinLegacy.copy(recommended = true)
+        assertEquals(null, automaticEmulatorDefault(listOf(dolphinMain, secondRecommended)))
     }
 }

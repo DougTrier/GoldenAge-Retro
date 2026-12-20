@@ -528,7 +528,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="recovery_title">Goldenage Retro is in safe mode</string>
     <string name="recovery_body">Goldenage had trouble starting normally and opened this safe recovery screen. Safe mode does not delete your game files or saves.</string>
     <string name="recovery_safe">Try again, or choose a different Home app if you want to use your device while this is fixed.</string>
-    <string name="recovery_try_again">Try Goldenage again</string>
+    <string name="recovery_try_again">Try GoldenAge again</string>
     <string name="recovery_change_home">Change Home app</string>
     <string name="recovery_android_settings">Android settings</string>
     <string name="recovery_app_info">App info</string>
