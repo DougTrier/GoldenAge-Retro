@@ -242,4 +242,53 @@ class HopTapePlayerTest {
         assertEquals(HopTapeSide.SIDE_B, m.activeSide)
         assertEquals(HopTapeDoorState.CLOSED_LATCHED, m.doorState)
     }
+
+    @Test
+    fun invHopTape011_doorInterlockWindSeekAndDeckReconciliation() {
+        val m = HopTapeMachine()
+        m.seatCassette("album-arcade", HopTapeSide.SIDE_A)
+
+        // 1. Open door, then switch into Tape while playing -> door latches closed & transport aligns to PLAYING
+        assertFalse(m.requestEjectOrToggleDoor(audioCurrentlyPlaying = false))
+        repeat(60) { m.step(0.02f, enginePlaying = false, engineSideProgress = 0f, sideTotalSeconds = 600.0) }
+        assertEquals(HopTapeDoorState.OPEN, m.doorState)
+        assertFalse(m.reconcileDeckEntry(audioPlaying = true, audioPaused = false, hasRecord = true))
+        assertEquals(
+            "INV-HOP-TAPE-011: live deck entry must close open door",
+            HopTapeDoorState.CLOSED_LATCHED, m.doorState,
+        )
+        assertEquals(HopTapeTransport.PLAYING, m.transport)
+
+        // 2. Fast-forward -> STOP preserves pending wind seek until Play commits
+        assertTrue(m.pressTransport(HopTapeButton.STOP))
+        assertTrue(m.pressTransport(HopTapeButton.FAST_FORWARD))
+        assertTrue(m.hasPendingWindSeek)
+        repeat(30) { m.step(0.02f, enginePlaying = false, engineSideProgress = 0f, sideTotalSeconds = 600.0) }
+        assertTrue(m.pressTransport(HopTapeButton.STOP))
+        assertTrue("INV-HOP-TAPE-011: pending wind seek must survive STOP until Play commits", m.hasPendingWindSeek)
+        m.clearPendingWindSeek()
+        assertFalse(m.hasPendingWindSeek)
+
+        // 3. STOP retires pending autoplay during load while respecting mechanical door-closed interlock (`INV-GB-04`)
+        m.startCassetteLoadAnimation("album-arcade", HopTapeSide.SIDE_A, autoPlayAfterLoad = true)
+        assertTrue(m.isLoadingCassette)
+        assertFalse("INV-HOP-TAPE-011: STOP during load returns false mechanically while retiring autoplay",
+            m.pressTransport(HopTapeButton.STOP))
+        assertFalse(m.wantsPlayback)
+        // EJECT cancels the in-flight load cleanly and requests audio stop
+        assertTrue("INV-HOP-TAPE-011: EJECT during load must cancel load and stop audio",
+            m.requestEjectOrToggleDoor(audioCurrentlyPlaying = false))
+        assertFalse(m.isLoadingCassette)
+
+        // 4. Shell style bump advances observable stateRevision for dual-screen redraw
+        val revBefore = m.stateRevision
+        m.cycleShellStyle()
+        assertTrue("INV-HOP-TAPE-011: cycleShellStyle must advance stateRevision", m.stateRevision > revBefore)
+
+        // 5. Leaving Tape deck mid-wind/load retires active wind & autoplay cleanly
+        m.startCassetteLoadAnimation("album-arcade", HopTapeSide.SIDE_A, autoPlayAfterLoad = true)
+        m.onDeckExit()
+        assertFalse(m.isLoadingCassette)
+        assertFalse(m.wantsPlayback)
+    }
 }

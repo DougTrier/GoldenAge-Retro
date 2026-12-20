@@ -215,16 +215,15 @@ internal fun HopCdPlayerStage(
 
     val handleButton: (HopCdButton) -> Unit = { btn ->
         val stNow = currentGetVinylState()
-        val livePlaying = table.motor && stNow.rate > 0.05 && table.armMode == ArmMode.DOWN
+        val livePlaying = table.isActivelyPlaying(stNow)
         when (btn) {
             HopCdButton.HOLD -> {
                 machine.toggleHold()
                 HapticFeedbackEngine.emit(view, context, HapticCue.HOP_SWITCH)
             }
             HopCdButton.EJECT -> {
-                val mustStop = machine.requestEjectOrToggleLid(livePlaying)
-                if (mustStop) {
-                    table.stop()
+                if (machine.requestEjectOrToggleLid(livePlaying || table.motor || table.armMode == ArmMode.CUED)) {
+                    table.stopAndResetDigital()
                 }
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
             }
@@ -286,11 +285,11 @@ internal fun HopCdPlayerStage(
                             val onLid = body.rect(0.06f, 0.00f, 0.94f, 0.72f).contains(pos) ||
                                 (machine.lidState == HopCdLidState.OPEN && body.rect(0.06f, -0.78f, 0.94f, 0.04f).contains(pos))
                             if (onLid) {
-                                if (machine.lidState == HopCdLidState.OPEN && machine.discOwner != HopCdDiscOwner.SEATED_IN_PLAYER) {
-                                    val key = currentActiveAlbum?.key
-                                    if (key != null && table.record != null) {
-                                        machine.seatDiscInPlayer(key)
-                                    }
+                                val canReseat = machine.lidState == HopCdLidState.OPEN &&
+                                    machine.discOwner != HopCdDiscOwner.SEATED_IN_PLAYER &&
+                                    currentActiveAlbum?.key != null && table.record != null
+                                if (canReseat) {
+                                    currentActiveAlbum?.key?.let { machine.seatDiscInPlayer(it) }
                                 } else {
                                     currentHandleButton(HopCdButton.EJECT)
                                 }
@@ -305,9 +304,12 @@ internal fun HopCdPlayerStage(
             frameTick
             @Suppress("UNUSED_EXPRESSION")
             uiRev
+            // Read stateRevision to subscribe the Canvas draw phase to CD machine transitions.
+            @Suppress("UNUSED_EXPRESSION")
+            machine.stateRevision
             val body = HopCdAnchors.bodyRect(size, machine.lidAngleDeg)
             val st = currentGetVinylState()
-            val livePlaying = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+            val livePlaying = table.isActivelyPlaying(st)
             val livePaused = !livePlaying && machine.pausedLatched
             val posSec = if (table.sampleRate > 0) table.playbackFrame(st) / table.sampleRate else 0.0
             val durSec = if (table.sampleRate > 0 && table.totalFrames > 0) table.totalFrames.toDouble() / table.sampleRate else 0.0
@@ -342,11 +344,13 @@ internal fun HopCdPlayerStage(
             machine = machine,
             nonCanonicalVinyl = nonCanonicalVinyl,
             onLoadDiscAnim = {
-                val key = machine.seatedAlbumKey ?: table.record?.track?.uri?.toString() ?: "disc"
-                table.stop()
-                machine.startDiscLoadAnimation(key)
-                HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
-                uiRev++
+                val key = machine.seatedAlbumKey ?: table.record?.track?.uri?.toString()
+                if (!machine.holdLocked && table.record != null && key != null) {
+                    table.stopAndResetDigital()
+                    machine.startDiscLoadAnimation(key)
+                    HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                    uiRev++
+                }
             },
             onReturnToDigital = {
                 table.chooseReverse(false)
@@ -390,7 +394,7 @@ private suspend fun runCdStepperLoop(
             val dt = if (lastNs == 0L) (1f / 60f) else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
             lastNs = now
             val st = getVinylState()
-            val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+            val playing = table.isActivelyPlaying(st)
             moving = stepCdTransport(machine, table, dt, playing, st)
             val nextOverlayState = Triple(machine.isLoadingDisc, machine.lidState, machine.holdLocked)
             if (nextOverlayState != prevOverlayState) {
@@ -747,8 +751,16 @@ internal fun HopCdJewelCaseView(
             phaseDeg = phaseDeg.toFloat(),
             onToggleOpen = {
                 caseOpen = !caseOpen
-                machine.toggleJewelCase()
+                val sfx = if (caseOpen) HopSound.CD_LID_UNLATCH else HopSound.CD_LID_CLOSE
+                if ((caseOpen && machine.caseState == HopCdCaseState.CLOSED) ||
+                    (!caseOpen && machine.caseState != HopCdCaseState.CLOSED)
+                ) {
+                    machine.toggleJewelCase()
+                }
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                if (sfx == HopSound.CD_LID_UNLATCH && machine.caseState == HopCdCaseState.CLOSING) {
+                    machine.toggleJewelCase()
+                }
             },
             onToggleSide = {
                 showDataSide = !showDataSide
@@ -756,12 +768,13 @@ internal fun HopCdJewelCaseView(
                 HapticFeedbackEngine.emit(view, context, HapticCue.HOP_GROOVE)
             },
             onLoadDisc = {
-                machine.startDiscLoadAnimation(inspected.key)
-                HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
-                onLoadAlbumToCd(inspected)
-                inspectedKey = null
-                caseOpen = false
-                showDataSide = false
+                if (!machine.holdLocked) {
+                    HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
+                    onLoadAlbumToCd(inspected)
+                    inspectedKey = null
+                    caseOpen = false
+                    showDataSide = false
+                }
             },
             onBack = {
                 inspectedKey = null

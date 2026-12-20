@@ -1,6 +1,6 @@
 # Building Goldenage Retro
 
-**Source version: Version 1.34.1.5 · build 49.** This is the version compiled from the current local development source. The [README](../README.md#install) identifies the separately published download; building newer source does not publish an APK. See the [source notes](releases/build49.md).
+**Source version: Version 1.34.1.6 · build 50.** This is the version compiled from the current local development source. The [README](../README.md#install) identifies the separately published download; building newer source does not publish an APK. See the [source notes](releases/build50.md).
 
 ## What you need
 
@@ -68,9 +68,7 @@ On Windows use `gradlew.bat`. The debug package differs from the release package
 copy with that same debug suffix. Maintainers use admitted disposable profiles and scoped device procedures, never
 assume an attached device is authorized, and preserve existing app data and signing identity.
 
-Dependency upgrades go through review and qualification. `app/lint.xml` excludes only the reviewed Compose BOM
-update-availability messages for the pinned 2026.09.00 dependency; other dependency findings and lint errors remain
-enforced. An update notice alone does not change the qualified libraries or require a new signed APK.
+Dependency upgrades go through review and qualification. `app/lint.xml` excludes only the reviewed Compose BOM (`2026.09.00`) and `androidx.activity:activity-compose` (`1.13.0`) update-availability messages; other dependency findings and lint errors remain enforced. An update notice alone does not change the qualified libraries or require a new signed APK.
 
 ## Sign your own release
 

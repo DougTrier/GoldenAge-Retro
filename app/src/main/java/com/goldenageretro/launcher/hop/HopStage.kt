@@ -135,7 +135,8 @@ internal class HopLayout(val manifest: HopManifest, canvas: Size, val deckOnly: 
         var bestCost = Float.MAX_VALUE
         var wrap = from
         var wrapReach = 0f
-        for (other in HopControl.entries) {
+        val candidates = if (deckOnly) DECK_ONLY_CONTROLS else HopControl.entries
+        for (other in candidates) {
             if (other == from) continue
             val there = bounds(other).centre
             val along = (there.x - here.x) * dx + (there.y - here.y) * dy

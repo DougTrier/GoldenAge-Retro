@@ -58,6 +58,12 @@ TURNTABLE_REPLAYS = {
         "closeUpArmParksLevelAndTravelsContinuouslyOnBothFormats",
         "lowAngleTonearmInverseKinematicsTracksMonotonicallyFromRestToInnerGroove",
     ),
+    "com.goldenageretro.launcher.hop.HopCdPlayerTest": (
+        "invHopCd009_lidInterlockNeverAllowsPlaybackWithOpenLidOrStationaryDisc",
+    ),
+    "com.goldenageretro.launcher.hop.HopTapePlayerTest": (
+        "invHopTape011_doorInterlockWindSeekAndDeckReconciliation",
+    ),
 }
 HOP_TEST_CLASS = "com.goldenageretro.launcher.hop.HopBuild43Test"
 FA_APP_TEST_CLASS = "com.goldenageretro.launcher.ForensicAuditBehavioralRegressionTest"
@@ -737,6 +743,8 @@ MUSIC_WATCH_REPLAYS = (
     "discBoundariesAndIncompleteRipsFailClosed",
     "watchRejectsConflictingProviderMetadataAndKeepsTimingsLocal",
     "musicFeatureUsesExactCreditsAndDoesNotLeakFutureMilestones",
+    "invHopDiscover002_externalReferenceBrowsePreservesPlaybackUntilReturnOrGameHandoff",
+    "invHopVinyl012_needleHitboxAndDeckOnlyNeighbourStaySafe",
 )
 
 

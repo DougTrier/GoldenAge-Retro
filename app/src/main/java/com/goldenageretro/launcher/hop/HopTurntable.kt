@@ -230,6 +230,10 @@ internal class HopTurntable(
     val sampleRate: Int get() = deck.track?.sampleRate ?: 0
     val armLifted: Boolean get() = armMode == ArmMode.TRAVEL || armMode == ArmMode.HELD || armMode == ArmMode.CUED
 
+    /** Authoritative playback predicate across forward and reverse rates (`INV-HOP-VINYL-012`). */
+    fun isActivelyPlaying(state: VinylState): Boolean =
+        motor && abs(state.rate) > 0.05 && armMode == ArmMode.DOWN
+
     // ---- Once per display frame. ----
 
     /** Advances the arm and the record's arrival, and returns the engine's reading for this frame. */
@@ -300,6 +304,8 @@ internal class HopTurntable(
             if (arrival <= 0f) {
                 unloading = false
                 record = null
+                syncedTrack = null
+                deck.unload()
                 arrival = 1f
                 runMotor(false)
                 engine.setStylusDown(false)
@@ -448,7 +454,7 @@ internal class HopTurntable(
         if (!openOutput()) return
         runMotor(true)
         when (armMode) {
-            ArmMode.REST, ArmMode.TRAVEL -> cueSelectedTrack(ArmMode.LANDING)
+            ArmMode.REST, ArmMode.TRAVEL, ArmMode.RUNOUT -> cueSelectedTrack(ArmMode.LANDING)
             ArmMode.CUED -> armMode = ArmMode.LANDING
             else -> Unit
         }
@@ -483,15 +489,24 @@ internal class HopTurntable(
     fun cue() {
         when (armMode) {
             ArmMode.DOWN -> {
+                pendingContinuousPlay = false
+                playWhenReady = false
                 raiseStylus()
                 armMode = ArmMode.CUED
             }
             ArmMode.CUED -> {
-                if (record != null && !failed && openOutput()) runMotor(true)
+                if (record != null && !failed && openOutput()) {
+                    playIntentGate.recordExplicitPlay()
+                    runMotor(true)
+                }
                 armMode = ArmMode.LANDING
             }
-            ArmMode.REST -> if (record != null && !failed) {
-                if (openOutput()) runMotor(true)
+            ArmMode.REST -> {
+                if (record == null || failed) return
+                if (openOutput()) {
+                    playIntentGate.recordExplicitPlay()
+                    runMotor(true)
+                }
                 cueSelectedTrack(ArmMode.CUED)
             }
             ArmMode.RUNOUT -> send(manifest.arm.restRadius, ArmMode.REST)
@@ -570,17 +585,70 @@ internal class HopTurntable(
     }
 
     fun updateSettings(next: HopSettings) {
+        val prevMode = settings.deckMode
         settings = next
         performanceGovernor.mode = next.qualityMode
         HopSettingsStore.save(app, next)
         applySettingsToEngine()
+        if (next.deckMode != prevMode) {
+            reconcileDeckSwitch(prevMode, next.deckMode)
+        }
     }
 
-    /** Engages nominal clean playback for CD mode without altering the user's saved vinyl preferences. */
+    /**
+     * Reconciles deck state when switching between Vinyl, CD, and Tape (`INV-HOP-CD-009`, `INV-HOP-TAPE-011`):
+     * retires departing load/autoplay state and guarantees audio never plays with an open CD lid or Tape door.
+     */
+    private fun reconcileDeckSwitch(from: HopDeckMode, to: HopDeckMode) {
+        when (from) {
+            HopDeckMode.CD -> cdMachine.onDeckExit()
+            HopDeckMode.TAPE -> tapeMachine.onDeckExit()
+            HopDeckMode.VINYL -> Unit
+        }
+        val playingNow = motor && (armMode == ArmMode.DOWN || armMode == ArmMode.LANDING || armMode == ArmMode.TRAVEL)
+        val pausedNow = !playingNow && armMode == ArmMode.CUED && record != null
+        when (to) {
+            HopDeckMode.CD -> {
+                if (cdMachine.reconcileDeckEntry(playingNow, pausedNow, record != null)) {
+                    stopAndResetDigital()
+                }
+            }
+            HopDeckMode.TAPE -> {
+                if (tapeMachine.reconcileDeckEntry(playingNow, pausedNow, record != null)) {
+                    stop()
+                }
+            }
+            HopDeckMode.VINYL -> Unit
+        }
+    }
+
+    /**
+     * Engages clean digital playback immediately for CD and Tape without waiting for vinyl tonearm travel/landing
+     * (`INV-HOP-CD-009`, `INV-HOP-TAPE-011`), preventing startup STOP-LED flashes and open-lid/door races.
+     */
     fun startCleanDigitalPlayback() {
-        if (record == null) return
+        if (record == null || failed) return
+        interrupted = false
+        sideEnding = false
+        playWhenReady = false
         playIntentGate.recordExplicitPlay()
-        start()
+        if (!openOutput()) return
+        runMotor(true)
+        applyMode()
+        if (totalFrames > 0) {
+            val targetFrame = heldFrame.coerceIn(0.0, (totalFrames - 1).toDouble())
+            val progress = (targetFrame / totalFrames.toDouble()).coerceIn(0.0, 0.995)
+            lift = 0f
+            armRadius = grooveBand.radiusAt(progress)
+            engine.seekTo(targetFrame)
+            engine.setStylusDown(true)
+            armMode = ArmMode.DOWN
+            landedAtNanos = lastNanos
+            pendingContinuousPlay = false
+        } else {
+            pendingDropSeekProgress = 0.0
+            pendingContinuousPlay = true
+        }
     }
 
     /** Idempotent target-state digital pause for system MediaSession commands (`INV-GB-04`); never resumes. */
@@ -609,8 +677,7 @@ internal class HopTurntable(
         if (armMode == ArmMode.DOWN || (motor && armMode != ArmMode.CUED)) {
             pauseDigital()
         } else {
-            playIntentGate.recordExplicitPlay()
-            start()
+            startCleanDigitalPlayback()
         }
     }
 
@@ -705,6 +772,8 @@ internal class HopTurntable(
     // ---- The tonearm in the hand. ----
 
     fun grabArm() {
+        pendingContinuousPlay = false
+        playWhenReady = false
         if (armMode == ArmMode.DOWN || armMode == ArmMode.RUNOUT) {
             raiseStylus()
             playSfx(HopSound.NEEDLE_LIFT)
@@ -921,6 +990,19 @@ internal class HopTurntable(
         platterPhase.switchingTrack()
         deck.load { PcmDecoder.open(app, track.uri) }
         applyMode()
+        if (play) playIntentGate.recordExplicitPlay()
+        if (settings.deckMode == HopDeckMode.CD || settings.deckMode == HopDeckMode.TAPE) {
+            heldFrame = 0.0
+            if (play) {
+                pendingDropSeekProgress = 0.0
+                pendingContinuousPlay = true
+                if (openOutput()) runMotor(true)
+            } else {
+                armMode = ArmMode.REST
+                runMotor(false)
+            }
+            return
+        }
         if (play && openOutput()) runMotor(true) else if (motor) runMotor(true)
         playSfx(HopSound.NEEDLE_LIFT)
         cueSelectedTrack(if (play) ArmMode.LANDING else ArmMode.CUED)

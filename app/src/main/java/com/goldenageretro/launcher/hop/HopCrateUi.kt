@@ -189,7 +189,7 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
                     vuLiveState.value = st
                     val sr = state.table.sampleRate
                     val sec = if (sr > 0) (state.table.playbackFrame(st) / sr).toInt() else 0
-                    val playing = state.table.motor && st.rate > 0.05 && state.table.armMode == ArmMode.DOWN
+                    val playing = state.table.isActivelyPlaying(st)
                     if (sec != lastSec || playing != lastPlaying) {
                         lastSec = sec
                         lastPlaying = playing
@@ -230,6 +230,7 @@ internal fun HopLowerTurntableDeck(state: ThorHopDeckState, bus: ThorDeckBus) {
                 onDeckControl = { ctrl -> bus.hopSlot.act { it.onDeckControl(ctrl) } },
                 onFlipTapeSide = { bus.hopSlot.act { it.onFlipTapeSide() } },
                 onFlipVinylSide = { bus.hopSlot.act { it.onFlipVinylSide() } },
+                onCommitTapeWindSeek = { prog -> bus.hopSlot.act { it.onCommitTapeWindSeek(prog) } },
             )
         }
         return
@@ -336,7 +337,9 @@ internal fun HopDeckPlayerSurface(
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 if (table.settings.lowAngleView) {
-                                    val hit = HopLowAngleStage.hitControl(size.toSize(), down.position)
+                                    val hit = HopLowAngleStage.hitControl(
+                                        size.toSize(), down.position, table.needleCamera,
+                                    )
                                     if (hit != null) {
                                         if (awaitCleanSingleTap(down)) currentOnControl(hit)
                                         return@awaitEachGesture
@@ -421,10 +424,15 @@ internal fun HopVinylCloseUpOverlay(
             CratePill(if (armRaised) "▼ Arm" else "▲ Arm", active = !armRaised) { onDeckControl(HopControl.CUE) }
             CratePill("↻ Flip $sideChar", active = table.record?.isSideB == true, onClick = onFlipVinylSide)
             CratePill(if (is45) "45" else "33⅓", active = is45) { onDeckControl(if (is45) HopControl.SPEED_33 else HopControl.SPEED_45) }
-            CratePill("Needle", active = table.needleCamera) {
+            val needleActive = table.needleCamera && table.record != null &&
+                table.armMode in listOf(ArmMode.DOWN, ArmMode.LANDING, ArmMode.CUED, ArmMode.RUNOUT)
+            CratePill("Needle", active = needleActive) {
                 table.needleCamera = !table.needleCamera
             }
-            CratePill("Overhead", active = false) { table.updateSettings(table.settings.copy(lowAngleView = false)) }
+            CratePill("Overhead", active = false) {
+                table.needleCamera = false
+                table.updateSettings(table.settings.copy(lowAngleView = false))
+            }
         }
         CratePill(if (expanded) "▴" else "▾", active = false) { expanded = !expanded }
     }
@@ -624,6 +632,7 @@ internal fun HopUpperDualScreen(
     onDeckControl: (HopControl) -> Unit = {},
     onFlipTapeSide: () -> Unit = {},
     onFlipVinylSide: () -> Unit = {},
+    onCommitTapeWindSeek: (Float) -> Unit = {},
     getLiveVuState: () -> VinylState = { state },
 ) {
     var viewMode by remember { mutableStateOf(CrateViewMode.ALBUMS) }
@@ -663,18 +672,12 @@ internal fun HopUpperDualScreen(
             filteredAlbums.indexOfFirst { it.key == fullscreenAlbum.key }.coerceAtLeast(0)
         }
         HopFullscreenAlbumHost(
-            album = fullscreenAlbum,
-            albumNumber = curAlbIdx + 1,
-            albumCount = filteredAlbums.size,
-            table = table,
-            state = state,
-            getLiveVuState = getLiveVuState,
-            initialShowVu = fullscreenStartVu,
-            art = art,
-            onDeckControl = onDeckControl,
+            album = fullscreenAlbum, albumNumber = curAlbIdx + 1, albumCount = filteredAlbums.size,
+            table = table, state = state, getLiveVuState = getLiveVuState, initialShowVu = fullscreenStartVu,
+            art = art, onDeckControl = onDeckControl,
             onPrevAlbum = { if (filteredAlbums.size > 1) fullscreenAlbumKey = filteredAlbums[(curAlbIdx - 1 + filteredAlbums.size) % filteredAlbums.size].key },
             onNextAlbum = { if (filteredAlbums.size > 1) fullscreenAlbumKey = filteredAlbums[(curAlbIdx + 1) % filteredAlbums.size].key },
-            onPlayTrack = onPlayTrack,
+            onPlayTrack = onPlayTrack, onCommitTapeWindSeek = onCommitTapeWindSeek,
             onMinimize = { fullscreenAlbumKey = null; fullscreenStartVu = false },
         )
         return
@@ -700,6 +703,7 @@ internal fun HopUpperDualScreen(
             onPrevTrack = onPrevTrack,
             onNextTrack = onNextTrack,
             onFlipVinylSide = onFlipVinylSide,
+            onCommitTapeWindSeek = onCommitTapeWindSeek,
         )
 
         // Deck, view, library and exit actions live in the drawer.
@@ -904,8 +908,9 @@ private fun HopPrimaryTransportBar(
     onPrevTrack: () -> Unit,
     onNextTrack: () -> Unit,
     onFlipVinylSide: () -> Unit,
+    onCommitTapeWindSeek: (Float) -> Unit = {},
 ) {
-    val playing = table.motor && state.rate > 0.05 && table.armMode == ArmMode.DOWN
+    val playing = table.isActivelyPlaying(state)
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
         val height = hopTransportHeight(maxWidth.value, table.settings.deckMode, LocalDensity.current.fontScale).dp
         val gap = if (maxWidth >= 480.dp) 5.dp else 3.dp
@@ -916,7 +921,10 @@ private fun HopPrimaryTransportBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(gap),
             ) {
-                HopTransportKeys(table, playing, height, onDeckControl, onPrevTrack, onNextTrack, onFlipVinylSide)
+                HopTransportKeys(
+                    table, playing, height, onDeckControl, onPrevTrack,
+                    onNextTrack, onFlipVinylSide, onCommitTapeWindSeek,
+                )
             }
             val compact = this@BoxWithConstraints.maxWidth.value / LocalDensity.current.fontScale.coerceAtLeast(1f) < 390f
             HopBrassButton(if (compact) "⇅ Swap" else "⇅ Swap Screens", active = false, height = height, onClick = onSwapScreens)
@@ -945,6 +953,7 @@ private fun HopTransportKeys(
     onPrevTrack: () -> Unit,
     onNextTrack: () -> Unit,
     onFlipVinylSide: () -> Unit,
+    onCommitTapeWindSeek: (Float) -> Unit = {},
 ) {
     @Composable
     fun TransportKey(label: String, active: Boolean, onClick: () -> Unit) {
@@ -957,7 +966,7 @@ private fun HopTransportKeys(
                 if (!playing) onDeckControl(HopControl.START)
             }
             TransportKey("■ Stop", active = !playing) {
-                if (table.motor || table.armMode == ArmMode.DOWN) table.stop()
+                if (table.motor || table.armMode != ArmMode.REST) table.stop()
             }
             TransportKey(if (table.armMode == ArmMode.DOWN) "▲ Arm" else "▼ Arm", active = table.armMode == ArmMode.DOWN) {
                 onDeckControl(HopControl.CUE)
@@ -966,6 +975,8 @@ private fun HopTransportKeys(
         }
         HopDeckMode.CD -> {
             val m = table.cdMachine
+            @Suppress("UNUSED_EXPRESSION") // Subscribe Compose to CD machine transitions.
+            m.stateRevision
             val lidOpen = m.lidState == HopCdLidState.OPEN
             TransportKey(if (playing) "❚❚ Pause" else "▶ Play", active = playing) {
                 if (playing) {
@@ -988,18 +999,31 @@ private fun HopTransportKeys(
                 for (sfx in m.drainSfx()) HopSounds.play(table.engine, sfx)
             }
             TransportKey(if (lidOpen) "⏏ Close" else "⏏ Open", active = lidOpen) {
-                if (m.requestEjectOrToggleLid(playing)) table.stop()
+                if (m.requestEjectOrToggleLid(playing || table.motor || table.armMode == ArmMode.CUED)) {
+                    table.stopAndResetDigital()
+                }
                 for (sfx in m.drainSfx()) HopSounds.play(table.engine, sfx)
             }
         }
         HopDeckMode.TAPE -> {
             val m = table.tapeMachine
+            @Suppress("UNUSED_EXPRESSION") // Subscribe Compose to Tape machine transitions.
+            m.stateRevision
             val doorOpen = m.doorState == HopTapeDoorState.OPEN
             TransportKey(if (playing) "❚❚ Pause" else "▶ Play", active = playing) {
                 if (playing) {
                     if (m.pressTransport(HopTapeButton.PAUSE)) table.toggleDigitalPause()
-                } else if (m.pressTransport(HopTapeButton.PLAY)) {
-                    table.startCleanDigitalPlayback()
+                } else {
+                    val shouldCommitWind = m.transport == HopTapeTransport.FAST_FORWARD ||
+                        m.transport == HopTapeTransport.REWIND || m.hasPendingWindSeek
+                    if (m.pressTransport(HopTapeButton.PLAY)) {
+                        if (shouldCommitWind) {
+                            m.clearPendingWindSeek()
+                            onCommitTapeWindSeek(HopTapePhysics.canonicalXToSideProgress(m.canonicalX, m.activeSide))
+                        } else {
+                            table.startCleanDigitalPlayback()
+                        }
+                    }
                 }
                 for (sfx in m.drainSfx()) HopSounds.play(table.engine, sfx)
             }
@@ -1016,7 +1040,7 @@ private fun HopTransportKeys(
                 for (sfx in m.drainSfx()) HopSounds.play(table.engine, sfx)
             }
             TransportKey(if (doorOpen) "⏏ Close" else "⏏ Open", active = doorOpen) {
-                if (m.requestEjectOrToggleDoor(playing)) table.stop()
+                if (m.requestEjectOrToggleDoor(playing || table.motor || table.armMode == ArmMode.CUED)) table.stop()
                 for (sfx in m.drainSfx()) HopSounds.play(table.engine, sfx)
             }
         }
@@ -1121,6 +1145,7 @@ private fun HopCollapsibleControlDrawer(
                 HopDeckMode.VINYL -> {
                     val is45 = table.platterRpm == com.goldenageretro.vinyl.Rpm.RPM_45
                     CratePill(if (table.settings.lowAngleView) "Close-Up" else "Overhead", active = table.settings.lowAngleView, large = large) {
+                        if (table.settings.lowAngleView) table.needleCamera = false
                         table.updateSettings(table.settings.copy(lowAngleView = !table.settings.lowAngleView))
                     }
                     CratePill(if (is45) "45" else "33⅓", active = is45, large = large) {
@@ -1143,11 +1168,12 @@ private fun HopCollapsibleControlDrawer(
                 }
                 HopDeckMode.TAPE -> {
                     val m = table.tapeMachine
+                    @Suppress("UNUSED_EXPRESSION") // Subscribe Compose to Tape side flips.
+                    m.stateRevision
                     val sideChar = if (m.activeSide == HopTapeSide.SIDE_A) "A" else "B"
                     CratePill("↻ Flip Side $sideChar", active = m.activeSide == HopTapeSide.SIDE_B, large = large) {
                         if (m.startCassetteFlipAnimation(table.motor)) table.stop()
                         for (sfx in m.drainSfx()) HopSounds.play(table.engine, sfx)
-                        onFlipTapeSide()
                     }
                     CratePill(m.shellStyle.label, active = false, large = large) { m.cycleShellStyle() }
                     CratePill("Tapes", active = viewMode == CrateViewMode.TAPE_CASES, large = large) { onSelectView(CrateViewMode.TAPE_CASES) }
@@ -1699,7 +1725,7 @@ private fun CrateBrowserBody(
     }
     val albumKeys = remember(albums) { albums.map { it.key } }
     val trackKeys = remember(displayTracks) { displayTracks.map { it.uri.toString() } }
-    val enginePlaying = table != null && table.motor && (vinylState?.rate ?: 0.0) > 0.05 && table.armMode == ArmMode.DOWN
+    val enginePlaying = table != null && vinylState != null && table.isActivelyPlaying(vinylState)
     val enginePaused = table != null && !enginePlaying && (
         (table.settings.deckMode == HopDeckMode.VINYL && table.motor && table.armMode != ArmMode.DOWN) ||
             (table.settings.deckMode == HopDeckMode.CD && table.cdMachine.pausedLatched) ||
@@ -1782,11 +1808,23 @@ private fun CrateBrowserBody(
                     }
                 },
                 onQuickUnloadCd = {
-                    table?.clearRecord()
-                    cdMachine.unloadDiscToCase()
+                    if (cdMachine.unloadDiscToCase()) {
+                        table?.clearRecord()
+                    }
                     table?.let { t -> for (sfx in cdMachine.drainSfx()) HopSounds.play(t.engine, sfx) }
                 },
                 onExpandCd = onExpandAlbum,
+            )
+        }
+        (viewMode == CrateViewMode.ALBUMS || viewMode == CrateViewMode.CRATE) && selectedAlbum != null -> {
+            AlbumDetailView(
+                album = selectedAlbum,
+                tracks = tracks,
+                activeIndex = activeIndex,
+                playingTrack = table?.record?.track,
+                art = art,
+                onBack = { onOpenAlbum(null) },
+                onPlayTrack = { tr -> onPlayTrack(tr, true) },
             )
         }
         viewMode == CrateViewMode.CRATE -> {
@@ -1816,17 +1854,6 @@ private fun CrateBrowserBody(
                 onOpenAlbum = onOpenAlbum,
                 onPlayTrack = onPlayTrack,
                 onExpandAlbum = onExpandAlbum,
-            )
-        }
-        viewMode == CrateViewMode.ALBUMS && selectedAlbum != null -> {
-            AlbumDetailView(
-                album = selectedAlbum,
-                tracks = tracks,
-                activeIndex = activeIndex,
-                playingTrack = table?.record?.track,
-                art = art,
-                onBack = { onOpenAlbum(null) },
-                onPlayTrack = { tr -> onPlayTrack(tr, true) },
             )
         }
         viewMode == CrateViewMode.RECORDS -> {
@@ -1865,6 +1892,22 @@ private fun CrateBrowserBody(
                     TrackRow(tr, active = isActive) { onPlayTrack(tr, true) }
                 }
             }
+        }
+    }
+}
+
+private fun unloadActiveDeckMedia(table: HopTurntable?) {
+    table ?: return
+    when (table.settings.deckMode) {
+        HopDeckMode.VINYL -> table.unloadToSleeve()
+        HopDeckMode.CD -> {
+            if (table.cdMachine.unloadDiscToCase()) table.clearRecord()
+            for (sfx in table.cdMachine.drainSfx()) HopSounds.play(table.engine, sfx)
+        }
+        HopDeckMode.TAPE -> {
+            table.clearRecord()
+            table.tapeMachine.unloadCassetteToCase()
+            for (sfx in table.tapeMachine.drainSfx()) HopSounds.play(table.engine, sfx)
         }
     }
 }
@@ -1918,7 +1961,7 @@ private fun HopAlbumsShelfList(
                     art = art,
                     mediaStatus = cardStatus,
                     onLoadMedia = { loadAlbumVinyl(album) },
-                    onUnloadMedia = { table?.unloadToSleeve() },
+                    onUnloadMedia = { unloadActiveDeckMedia(table) },
                     onExpandMedia = onExpandAlbum?.let { fn -> { fn(album) } },
                     onClick = { onOpenAlbum(album.key) },
                 )
@@ -1950,7 +1993,7 @@ private fun HopAlbumsShelfList(
                     art = art,
                     mediaStatus = cardStatus,
                     onLoadMedia = { loadAlbumVinyl(album) },
-                    onUnloadMedia = { table?.unloadToSleeve() },
+                    onUnloadMedia = { unloadActiveDeckMedia(table) },
                     onExpandMedia = onExpandAlbum?.let { fn -> { fn(album) } },
                     onClick = { onOpenAlbum(album.key) },
                 )
@@ -2150,9 +2193,10 @@ private fun HopFullscreenAlbumHost(
     onPrevAlbum: () -> Unit,
     onNextAlbum: () -> Unit,
     onPlayTrack: (HopTrack, Boolean) -> Unit,
+    onCommitTapeWindSeek: (Float) -> Unit = {},
     onMinimize: () -> Unit,
 ) {
-    val enginePlaying = table.motor && state.rate > 0.05 && table.armMode == ArmMode.DOWN
+    val enginePlaying = table.isActivelyPlaying(state)
     val enginePaused = !enginePlaying && (
         (table.settings.deckMode == HopDeckMode.VINYL && table.motor && table.armMode != ArmMode.DOWN) ||
             (table.settings.deckMode == HopDeckMode.CD && table.cdMachine.pausedLatched) ||
@@ -2209,8 +2253,19 @@ private fun HopFullscreenAlbumHost(
                         val m = table.tapeMachine
                         if (enginePlaying) {
                             if (m.pressTransport(HopTapeButton.PAUSE)) table.toggleDigitalPause()
-                        } else if (m.pressTransport(HopTapeButton.PLAY)) {
-                            table.startCleanDigitalPlayback()
+                        } else {
+                            val shouldCommitWind = m.transport == HopTapeTransport.FAST_FORWARD ||
+                                m.transport == HopTapeTransport.REWIND || m.hasPendingWindSeek
+                            if (m.pressTransport(HopTapeButton.PLAY)) {
+                                if (shouldCommitWind) {
+                                    m.clearPendingWindSeek()
+                                    onCommitTapeWindSeek(
+                                        HopTapePhysics.canonicalXToSideProgress(m.canonicalX, m.activeSide),
+                                    )
+                                } else {
+                                    table.startCleanDigitalPlayback()
+                                }
+                            }
                         }
                         for (sfx in m.drainSfx()) HopSounds.play(table.engine, sfx)
                     }
@@ -2224,7 +2279,7 @@ private fun HopFullscreenAlbumHost(
             when (table.settings.deckMode) {
                 HopDeckMode.VINYL -> table.unloadToSleeve()
                 HopDeckMode.CD -> {
-                    table.clearRecord(); table.cdMachine.unloadDiscToCase()
+                    if (table.cdMachine.unloadDiscToCase()) table.clearRecord()
                     for (sfx in table.cdMachine.drainSfx()) HopSounds.play(table.engine, sfx)
                 }
                 HopDeckMode.TAPE -> {

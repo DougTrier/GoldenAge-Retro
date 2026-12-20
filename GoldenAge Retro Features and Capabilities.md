@@ -10,7 +10,7 @@ them. Compatible emulators handle gameplay.
 
 **Published download: Version 1.34.1.5 · build 49**. The [release notes](docs/releases/v1.34.1.5.md) identify the signed APK, checksum and release checks.
 
-**Current source: Version 1.34.1.5 · build 49.** See the [build 49 source notes](docs/releases/build49.md) for phone layouts, TV remote controls and search improvements.
+**Current source: Version 1.34.1.6 · build 50.** See the [build 50 source notes](docs/releases/build50.md) for The Hop mechanical interlocks, button sync fixes, and Discovery external link routing.
 
 ## Explore the features
 

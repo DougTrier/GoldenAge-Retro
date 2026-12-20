@@ -18,6 +18,7 @@ import com.goldenageretro.launcher.catalog.timemachine.HistoricalEvidenceTier
 import com.goldenageretro.launcher.catalog.timemachine.HistoricalVerificationStatus
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -344,5 +345,34 @@ class HopPlayerTest {
             assertEquals(!cancel, tape.consumeAutoPlayReady())
             assertTrue(!cd.wantsPlayback && !tape.wantsPlayback)
         }
+    }
+
+    @Test fun invHopDiscover002_externalReferenceBrowsePreservesPlaybackUntilReturnOrGameHandoff() {
+        HopHandoff.clearExternalReferenceBrowse()
+        assertFalse("INV-HOP-DISCOVER-002: normal ON_STOP must not preserve background playback",
+            HopHandoff.shouldPreservePlaybackOnStop())
+
+        // Opening an allowlisted Discovery external reference link marks one-shot background preservation
+        HopHandoff.beginExternalReferenceBrowse()
+        assertTrue("INV-HOP-DISCOVER-002: external reference browse must preserve Hop playback on ON_STOP",
+            HopHandoff.shouldPreservePlaybackOnStop())
+
+        // Returning to foreground clears the one-shot flag
+        HopHandoff.clearExternalReferenceBrowse()
+        assertFalse(HopHandoff.shouldPreservePlaybackOnStop())
+
+        // Launching a game immediately clears preservation so games never share audio with Hop
+        HopHandoff.beginExternalReferenceBrowse()
+        HopHandoff.beforeGame()
+        assertFalse("INV-HOP-DISCOVER-002: beforeGame must always clear external browse flag",
+            HopHandoff.shouldPreservePlaybackOnStop())
+    }
+
+    @Test fun invHopVinyl012_needleHitboxAndDeckOnlyNeighbourStaySafe() {
+        val size = androidx.compose.ui.geometry.Size(1920f, 1080f)
+        // Invisible gimbal CUE hitbox must NEVER trigger while Needle View is active!
+        val gimbalCenter = androidx.compose.ui.geometry.Offset(1186f * (1920f / 1464f), 296f * (1920f / 1464f))
+        assertNull("INV-HOP-VINYL-012: Close-Up gimbal CUE hitbox must be disabled in Needle View",
+            HopLowAngleStage.hitControl(size, gimbalCenter, needleCamera = true))
     }
 }

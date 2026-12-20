@@ -478,4 +478,58 @@ class HopCdPlayerTest {
             m.drainSfx()
         }
     }
+
+    @Test
+    fun invHopCd009_lidInterlockNeverAllowsPlaybackWithOpenLidOrStationaryDisc() {
+        val m = HopCdMachine()
+        m.bindSeatedAlbum("album-arcade")
+        // Open lid cleanly while stopped
+        val revBefore = m.stateRevision
+        assertFalse(m.requestEjectOrToggleLid(audioCurrentlyPlaying = false))
+        repeat(60) { m.step(1f / 60f, enginePlaying = false, enginePaused = false, trackProgress = 0f) }
+        assertEquals(HopCdLidState.OPEN, m.lidState)
+        assertTrue("INV-HOP-CD-009: stateRevision must advance when lid opens", m.stateRevision > revBefore)
+
+        // LCD LED must NEVER light while lid is open even if caller passes playing=true!
+        val openLcd = HopCdOptics.formatLcd(
+            lidState = m.lidState,
+            discOwner = m.discOwner,
+            opticalState = m.opticalState,
+            holdLocked = false,
+            trackIndexZeroBased = 0,
+            trackCount = 4,
+            positionSeconds = 12.0,
+            durationSeconds = 180.0,
+            playing = true,
+            paused = false,
+            nonCanonicalVinylState = false,
+        )
+        assertFalse("INV-HOP-CD-009: chassis LED must stay OFF while CD lid is open", openLcd.ledOn)
+        assertEquals("OPEN", openLcd.statusText)
+
+        // Switching into CD deck while audio is already playing must latch lid closed and spin at CLV RPM!
+        assertFalse(m.reconcileDeckEntry(audioPlaying = true, audioPaused = false, hasRecord = true))
+        assertEquals("INV-HOP-CD-009: live deck entry must close open lid", HopCdLidState.CLOSED_LATCHED, m.lidState)
+        assertEquals(0f, m.lidAngleDeg, 0.01f)
+        repeat(60) { m.step(1f / 60f, enginePlaying = true, enginePaused = false, trackProgress = 0.25f) }
+        assertTrue("INV-HOP-CD-009: disc must spin at realistic CLV RPM (>200)", m.visualRpm in 200f..510f)
+
+        // Ejecting while PAUSED must request caller to stop & reset audio cursor cleanly!
+        assertTrue(m.onTransportButton(HopCdButton.PAUSE))
+        assertTrue(m.pausedLatched)
+        assertTrue("INV-HOP-CD-009: ejecting a paused CD must stop & reset cursor", m.requestEjectOrToggleLid(false))
+
+        // Switching into CD deck while HOLD-locked + playing must instruct caller to stop audio!
+        m.toggleHold()
+        assertTrue("INV-HOP-CD-009: HOLD-locked CD entry with playing audio must request stop",
+            m.reconcileDeckEntry(audioPlaying = true, audioPaused = false, hasRecord = true))
+
+        // Leaving CD deck mid-load must retire wantsPlayback cleanly!
+        m.toggleHold()
+        m.startDiscLoadAnimation("album-arcade", autoPlayAfterLoad = true)
+        assertTrue(m.wantsPlayback)
+        m.onDeckExit()
+        assertFalse("INV-HOP-CD-009: leaving CD deck must clear pending autoplay", m.wantsPlayback)
+        assertFalse(m.isLoadingDisc)
+    }
 }

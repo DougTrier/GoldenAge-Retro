@@ -9,6 +9,9 @@
 
 package com.goldenageretro.launcher.hop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -201,7 +204,8 @@ internal object HopCdOptics {
             playing = playing && discSeated && lidClosed,
             paused = paused && discSeated && lidClosed,
             stopped = !playing && !paused,
-            ledOn = discSeated && (playing || opticalState == HopCdOpticalState.SPIN_UP || opticalState == HopCdOpticalState.READ_TOC),
+            ledOn = discSeated && lidClosed && (playing || opticalState == HopCdOpticalState.SPIN_UP ||
+                opticalState == HopCdOpticalState.READ_TOC),
         )
     }
 }
@@ -292,6 +296,10 @@ internal object HopDiscQueue {
 internal class HopCdMachine {
     var lidState: HopCdLidState = HopCdLidState.CLOSED_LATCHED
         private set
+    /** Observable Compose state tick bumped on discrete mechanical changes so dual-screen bars recompose live. */
+    var stateRevision by mutableIntStateOf(0)
+        private set
+    private fun bumpState() { stateRevision++ }
     var lidAngleDeg: Float = 0f
         private set
     var caseState: HopCdCaseState = HopCdCaseState.CLOSED
@@ -375,6 +383,67 @@ internal class HopCdMachine {
                 opticalState = HopCdOpticalState.READY
             }
         }
+        bumpState()
+    }
+
+    /**
+     * Enforces `INV-HOP-CD-009` on deck entry: audio can NEVER play with the CD lid open or a stationary disc.
+     * Latches an open lid closed when live audio transitions into CD mode (or returns `true` so caller stops audio if
+     * HOLD-locked or empty), and clears stale pause/load latches when entering stopped.
+     */
+    fun reconcileDeckEntry(audioPlaying: Boolean, audioPaused: Boolean, hasRecord: Boolean): Boolean {
+        clearPendingAutoPlay()
+        if (audioPlaying) {
+            if (holdLocked || !hasRecord) {
+                pausedLatched = false
+                bumpState()
+                return true
+            }
+            loadActive = false
+            loadProgress = 0f
+            initBreathSec = 0f
+            tocTimerSec = 0f
+            pendingEjectAfterSpinDown = false
+            pausedLatched = false
+            lidState = HopCdLidState.CLOSED_LATCHED
+            lidAngleDeg = 0f
+            discOwner = HopCdDiscOwner.SEATED_IN_PLAYER
+            opticalState = HopCdOpticalState.PLAY_VISUAL
+            bumpState()
+            return false
+        }
+        loadActive = false
+        loadProgress = 0f
+        initBreathSec = 0f
+        tocTimerSec = 0f
+        pendingEjectAfterSpinDown = false
+        pausedLatched = audioPaused && hasRecord && lidState == HopCdLidState.CLOSED_LATCHED &&
+            discOwner == HopCdDiscOwner.SEATED_IN_PLAYER
+        opticalState = when {
+            pausedLatched -> HopCdOpticalState.PAUSE_VISUAL
+            lidState == HopCdLidState.CLOSED_LATCHED && discOwner == HopCdDiscOwner.SEATED_IN_PLAYER ->
+                HopCdOpticalState.READY
+            else -> HopCdOpticalState.IDLE
+        }
+        bumpState()
+        return false
+    }
+
+    /** Retires in-flight load/autoplay state cleanly when leaving CD mode (`INV-HOP-CD-009`). */
+    fun onDeckExit() {
+        clearPendingAutoPlay()
+        if (loadActive) {
+            loadActive = false
+            loadProgress = 0f
+            if (lidState != HopCdLidState.CLOSED_LATCHED) {
+                lidState = HopCdLidState.CLOSED_LATCHED
+                lidAngleDeg = 0f
+            }
+        }
+        initBreathSec = 0f
+        tocTimerSec = 0f
+        pendingEjectAfterSpinDown = false
+        bumpState()
     }
 
     fun selectCaseAlbum(albumKey: String) {
@@ -389,6 +458,7 @@ internal class HopCdMachine {
         holdLocked = !holdLocked
         pressButtonVisual(HopCdButton.HOLD)
         sfxQueue.addLast(HopSound.SWITCH)
+        bumpState()
     }
 
     fun toggleDiscInspectSide() {
@@ -427,6 +497,7 @@ internal class HopCdMachine {
         discOwner = HopCdDiscOwner.HELD
         discTransferProgress = 0.5f
         sfxQueue.addLast(HopSound.CD_DISC_SEAT)
+        bumpState()
         return true
     }
 
@@ -441,6 +512,7 @@ internal class HopCdMachine {
     fun requestEjectOrToggleLid(audioCurrentlyPlaying: Boolean): Boolean {
         if (holdLocked) return false
         pressButtonVisual(HopCdButton.EJECT)
+        val wasPaused = pausedLatched
         pausedLatched = false
         pendingAutoPlay = false
         autoPlayReady = false
@@ -464,10 +536,12 @@ internal class HopCdMachine {
                 visualRpm = 0f
                 lidState = HopCdLidState.UNLATCHING
                 sfxQueue.addLast(HopSound.CD_LID_UNLATCH)
-                return audioCurrentlyPlaying
+                bumpState()
+                return true
             }
             opticalState = HopCdOpticalState.IDLE
-            return audioCurrentlyPlaying
+            bumpState()
+            return audioCurrentlyPlaying || wasPaused
         }
         // Ignore rapid duplicate presses while the lid hinge is already mid-travel (no overlapping SFX!).
         if (lidState == HopCdLidState.UNLATCHING || lidState == HopCdLidState.OPENING || lidState == HopCdLidState.CLOSING) {
@@ -480,18 +554,21 @@ internal class HopCdMachine {
             }
             lidState = HopCdLidState.CLOSING
             pendingEjectAfterSpinDown = false
+            bumpState()
             return false
         }
         if (audioCurrentlyPlaying || visualRpm > 40f) {
             // Orderly eject interlock: stop audio first, spin down disc, THEN unlatch and open lid!
             pendingEjectAfterSpinDown = true
             opticalState = HopCdOpticalState.SPIN_DOWN
+            bumpState()
             return true
         }
         pendingEjectAfterSpinDown = false
         lidState = HopCdLidState.UNLATCHING
         sfxQueue.addLast(HopSound.CD_LID_UNLATCH)
-        return false
+        bumpState()
+        return wasPaused
     }
 
     /**
@@ -566,6 +643,7 @@ internal class HopCdMachine {
         discTransferProgress = 0f
         opticalState = HopCdOpticalState.IDLE
         sfxQueue.addLast(HopSound.CD_DISC_SEAT)
+        bumpState()
         return true
     }
 
@@ -587,6 +665,7 @@ internal class HopCdMachine {
             sfxQueue.addLast(HopSound.CD_LID_UNLATCH)
         }
         sfxQueue.addLast(HopSound.CD_DISC_SEAT)
+        bumpState()
         return true
     }
 
@@ -650,6 +729,7 @@ internal class HopCdMachine {
         if (button == HopCdButton.PLAY && (lidState != HopCdLidState.CLOSED_LATCHED || discOwner != HopCdDiscOwner.SEATED_IN_PLAYER || loadActive)) {
             if (!loadActive && lidState == HopCdLidState.OPEN && discOwner == HopCdDiscOwner.SEATED_IN_PLAYER) {
                 lidState = HopCdLidState.CLOSING
+                bumpState()
             }
             return false
         }
@@ -671,6 +751,7 @@ internal class HopCdMachine {
             autoPlayReady = false
             pausedLatched = !pausedLatched
             sfxQueue.addLast(HopSound.SWITCH)
+            bumpState()
             return true
         }
         // Any other physical transport button clears latched PAUSE immediately (`INV-HOP-CD-008`).
@@ -707,6 +788,7 @@ internal class HopCdMachine {
             }
             else -> sfxQueue.addLast(HopSound.SWITCH)
         }
+        bumpState()
         return true
     }
 
@@ -805,6 +887,7 @@ internal class HopCdMachine {
                 if (lidAngleDeg >= HopCdOptics.LID_OPEN_DEG - 0.1f) {
                     lidAngleDeg = HopCdOptics.LID_OPEN_DEG
                     lidState = HopCdLidState.OPEN
+                    bumpState()
                 }
                 active = true
             }
@@ -818,6 +901,7 @@ internal class HopCdMachine {
                         // Enter cancelable breathing pause before spin-up so the lid latch breathes cleanly (`INV-HOP-CD-007`)!
                         initBreathSec = LATCH_BREATH_SEC
                     }
+                    bumpState()
                 }
                 active = true
             }
@@ -924,6 +1008,7 @@ internal class HopCdMachine {
             opticalState = HopCdOpticalState.IDLE
             lidState = HopCdLidState.UNLATCHING
             sfxQueue.addLast(HopSound.CD_LID_UNLATCH)
+            bumpState()
             active = true
         }
 

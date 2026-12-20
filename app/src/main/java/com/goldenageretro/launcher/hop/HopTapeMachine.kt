@@ -9,6 +9,9 @@
 
 package com.goldenageretro.launcher.hop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.floor
@@ -170,6 +173,16 @@ internal object HopTapePhysics {
 internal class HopTapeMachine {
     var doorState: HopTapeDoorState = HopTapeDoorState.CLOSED_LATCHED
         private set
+    /** Observable Compose tick bumped on discrete mechanical/style changes so both screens stay in sync. */
+    var stateRevision by mutableIntStateOf(0)
+        private set
+    private fun bumpState() { stateRevision++ }
+
+    /** True once REW/FF moves the tape until Play commits or a new track loads (`INV-HOP-TAPE-011`). */
+    var hasPendingWindSeek: Boolean = false
+        private set
+
+    fun clearPendingWindSeek() { hasPendingWindSeek = false }
     var doorAngleDeg: Float = 0f
         private set
     var tapeOwner: HopTapeOwner = HopTapeOwner.SEATED
@@ -257,6 +270,7 @@ internal class HopTapeMachine {
     fun cycleShellStyle() {
         val all = HopTapeShellStyle.entries
         shellStyle = all[(shellStyle.ordinal + 1) % all.size]
+        bumpState()
     }
 
     fun bindSeatedAlbum(albumKey: String?, sideB: Boolean) {
@@ -266,6 +280,82 @@ internal class HopTapeMachine {
             if (!flipActive && !loadActive) {
                 activeSide = if (sideB) HopTapeSide.SIDE_B else HopTapeSide.SIDE_A
             }
+        }
+        bumpState()
+    }
+
+    /**
+     * Enforces `INV-HOP-TAPE-011` on deck entry: audio can NEVER play while the cassette door is open or while reels
+     * fast-wind at 20x. Latches an open door closed and aligns transport when live audio enters Tape mode.
+     */
+    fun reconcileDeckEntry(audioPlaying: Boolean, audioPaused: Boolean, hasRecord: Boolean): Boolean {
+        clearPendingAutoPlay()
+        hasPendingWindSeek = false
+        if (audioPlaying) {
+            if (!hasRecord) {
+                transport = HopTapeTransport.STOPPED
+                bumpState()
+                return true
+            }
+            loadActive = false
+            loadProgress = 0f
+            flipActive = false
+            flipProgress = 0f
+            flipCompletedPending = false
+            pendingDoorOpenAfterStop = false
+            doorState = HopTapeDoorState.CLOSED_LATCHED
+            doorAngleDeg = 0f
+            tapeOwner = HopTapeOwner.SEATED
+            transport = HopTapeTransport.PLAYING
+            headEngagement = 1f
+            bumpState()
+            return false
+        }
+        loadActive = false
+        loadProgress = 0f
+        flipActive = false
+        flipProgress = 0f
+        flipCompletedPending = false
+        pendingDoorOpenAfterStop = false
+        transport = if (audioPaused && hasRecord && doorState == HopTapeDoorState.CLOSED_LATCHED &&
+            tapeOwner == HopTapeOwner.SEATED
+        ) {
+            HopTapeTransport.PAUSED
+        } else {
+            HopTapeTransport.STOPPED
+        }
+        bumpState()
+        return false
+    }
+
+    /** Retires in-flight load/flip/wind/autoplay state cleanly when leaving Tape mode (`INV-HOP-TAPE-011`). */
+    fun onDeckExit() {
+        clearPendingAutoPlay()
+        hasPendingWindSeek = false
+        if (loadActive || flipActive) {
+            loadActive = false
+            loadProgress = 0f
+            flipActive = false
+            flipProgress = 0f
+            flipCompletedPending = false
+            if (doorState != HopTapeDoorState.CLOSED_LATCHED) {
+                doorState = HopTapeDoorState.CLOSED_LATCHED
+                doorAngleDeg = 0f
+            }
+        }
+        if (transport == HopTapeTransport.FAST_FORWARD || transport == HopTapeTransport.REWIND) {
+            transport = HopTapeTransport.STOPPED
+        }
+        pendingDoorOpenAfterStop = false
+        bumpState()
+    }
+
+    /** Halts any active REW/FF winding when an external track selection cues playback (`INV-HOP-TAPE-011`). */
+    fun cancelWindingForTrackCue() {
+        hasPendingWindSeek = false
+        if (transport == HopTapeTransport.FAST_FORWARD || transport == HopTapeTransport.REWIND) {
+            transport = HopTapeTransport.STOPPED
+            bumpState()
         }
     }
 
@@ -280,6 +370,7 @@ internal class HopTapeMachine {
         leftHubAngleDeg = rightHubAngleDeg
         rightHubAngleDeg = tmp
         sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        bumpState()
         return activeSide
     }
 
@@ -303,6 +394,7 @@ internal class HopTapeMachine {
         transport = HopTapeTransport.STOPPED
         if (audioCurrentlyPlaying) sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
         if (!alreadyOpen) sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        bumpState()
         return audioCurrentlyPlaying
     }
 
@@ -339,7 +431,9 @@ internal class HopTapeMachine {
         activeSide = side
         tapeOwner = HopTapeOwner.SEATED
         canonicalX = HopTapePhysics.sideProgressToCanonicalX(0f, side)
+        hasPendingWindSeek = false
         if (!alreadyOpen) sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        bumpState()
     }
 
     /** Seats a cassette into the well and closes the smoked acrylic door (`HOP-TAPE-MECH-009`). */
@@ -374,6 +468,7 @@ internal class HopTapeMachine {
             flipProgress = 0f
             flipCompletedPending = false
             pendingDoorOpenAfterStop = false
+            hasPendingWindSeek = false
             transport = HopTapeTransport.STOPPED
             if (discNotYetSeated) {
                 tapeOwner = HopTapeOwner.IN_CASE
@@ -383,24 +478,31 @@ internal class HopTapeMachine {
                 doorState = HopTapeDoorState.OPENING
                 sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
             }
-            return audioCurrentlyPlaying
+            bumpState()
+            return true
         }
         if (doorState == HopTapeDoorState.OPEN || doorState == HopTapeDoorState.OPENING) {
             if (tapeOwner == HopTapeOwner.HELD) return false
             doorState = HopTapeDoorState.CLOSING
             pendingDoorOpenAfterStop = false
+            bumpState()
             return false
         }
         if (audioCurrentlyPlaying || transport == HopTapeTransport.PLAYING ||
+            transport == HopTapeTransport.PAUSED ||
             transport == HopTapeTransport.FAST_FORWARD || transport == HopTapeTransport.REWIND
         ) {
             transport = HopTapeTransport.STOPPED
+            hasPendingWindSeek = false
             pendingDoorOpenAfterStop = true
             sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
+            bumpState()
             return true
         }
         doorState = HopTapeDoorState.OPENING
+        hasPendingWindSeek = false
         sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
+        bumpState()
         return false
     }
 
@@ -422,6 +524,8 @@ internal class HopTapeMachine {
             doorState = HopTapeDoorState.OPENING
             sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
         }
+        hasPendingWindSeek = false
+        bumpState()
         return true
     }
 
@@ -468,8 +572,11 @@ internal class HopTapeMachine {
             clearPendingAutoPlay()
         }
         if (loadActive || flipActive || doorState != HopTapeDoorState.CLOSED_LATCHED || tapeOwner != HopTapeOwner.SEATED) {
-            if (!loadActive && !flipActive && button == HopTapeButton.PLAY && doorState == HopTapeDoorState.OPEN && tapeOwner == HopTapeOwner.SEATED) {
+            if (!loadActive && !flipActive && button == HopTapeButton.PLAY &&
+                doorState == HopTapeDoorState.OPEN && tapeOwner == HopTapeOwner.SEATED
+            ) {
                 doorState = HopTapeDoorState.CLOSING
+                bumpState()
             }
             return false
         }
@@ -495,15 +602,26 @@ internal class HopTapeMachine {
                 sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
             }
             HopTapeButton.FAST_FORWARD -> {
-                transport = if (transport == HopTapeTransport.FAST_FORWARD) HopTapeTransport.STOPPED else HopTapeTransport.FAST_FORWARD
+                transport = if (transport == HopTapeTransport.FAST_FORWARD) {
+                    HopTapeTransport.STOPPED
+                } else {
+                    hasPendingWindSeek = true
+                    HopTapeTransport.FAST_FORWARD
+                }
                 sfxQueue.addLast(HopSound.TAPE_WIND_CLICK)
             }
             HopTapeButton.REWIND -> {
-                transport = if (transport == HopTapeTransport.REWIND) HopTapeTransport.STOPPED else HopTapeTransport.REWIND
+                transport = if (transport == HopTapeTransport.REWIND) {
+                    HopTapeTransport.STOPPED
+                } else {
+                    hasPendingWindSeek = true
+                    HopTapeTransport.REWIND
+                }
                 sfxQueue.addLast(HopSound.TAPE_WIND_CLICK)
             }
             HopTapeButton.EJECT -> return false
         }
+        bumpState()
         return true
     }
 
@@ -614,6 +732,7 @@ internal class HopTapeMachine {
                 doorState = HopTapeDoorState.CLOSED_LATCHED
                 sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
                 flipCompletedPending = true
+                bumpState()
             }
             return true
         }
@@ -625,6 +744,7 @@ internal class HopTapeMachine {
                 if (doorAngleDeg >= HopTapePhysics.DOOR_OPEN_DEG - 0.1f) {
                     doorAngleDeg = HopTapePhysics.DOOR_OPEN_DEG
                     doorState = HopTapeDoorState.OPEN
+                    bumpState()
                 }
                 active = true
             }
@@ -633,6 +753,7 @@ internal class HopTapeMachine {
                 if (doorAngleDeg <= 0.1f) {
                     doorAngleDeg = 0f
                     doorState = HopTapeDoorState.CLOSED_LATCHED
+                    bumpState()
                     sfxQueue.addLast(HopSound.TAPE_DOOR_LATCH)
                 }
                 active = true
@@ -671,6 +792,7 @@ internal class HopTapeMachine {
                     if (nextSide >= 0.999f) {
                         transport = HopTapeTransport.END_OF_SIDE
                         sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
+                        bumpState()
                     }
                     active = true
                 }
@@ -683,17 +805,25 @@ internal class HopTapeMachine {
                     if (nextSide <= 0.001f) {
                         transport = HopTapeTransport.STOPPED
                         sfxQueue.addLast(HopSound.TAPE_STOP_RELEASE)
+                        bumpState()
                     }
                     active = true
                 }
                 enginePlaying -> {
-                    transport = HopTapeTransport.PLAYING
+                    if (transport != HopTapeTransport.PLAYING) {
+                        transport = HopTapeTransport.PLAYING
+                        bumpState()
+                    }
+                    hasPendingWindSeek = false
                     canonicalX = HopTapePhysics.sideProgressToCanonicalX(engineSideProgress, activeSide)
                     linearSpeed = HopTapePhysics.PLAY_LINEAR_SPEED_MM_S
                     active = true
                 }
                 else -> {
-                    if (transport == HopTapeTransport.PLAYING) transport = HopTapeTransport.STOPPED
+                    if (transport == HopTapeTransport.PLAYING) {
+                        transport = HopTapeTransport.STOPPED
+                        bumpState()
+                    }
                 }
             }
         }

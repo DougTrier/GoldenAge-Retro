@@ -7,8 +7,8 @@
 
 """Deterministically regenerate docs/CODE-METRICS.md from tracked public source.
 
-Every number emitted here is computed directly from tracked public source files,
-configuration documents, and build files — never from private records or hand edits.
+Structural metrics come from the public checkout. The Build 45 attribution
+snapshot uses fixed aggregates and never reads private history at build time.
 """
 
 import argparse
@@ -353,6 +353,34 @@ def collect_metrics(root: Path) -> dict:
     }
 
 
+def build45_attribution() -> str:
+    # Historical totals stay tied to the signed revision as the checkout evolves.
+    counts = (
+        ("Codex", 93_829),
+        ("Gemini / Antigravity", 92_850),
+        ("Claude", 58_847),
+        ("Unattributed", 1_777),
+    )
+    total = sum(lines for _, lines in counts)
+    rows = "\n".join(
+        f"| {agent} | {lines:,} | {lines / total:.2%} |" for agent, lines in counts
+    )
+    return f"""## Production code attribution · Build 45
+
+Doug Trier developed GoldenAge Retro with AI assistance. This snapshot links each surviving production line in [Build 45](https://github.com/DougTrier/GoldenAge-Retro/commit/0c7f7177bd1d36ebce7401b0829666caa582345b) to the agent associated with its last recorded change.
+
+| Agent associated with the change | Surviving lines | Share |
+| --- | ---: | ---: |
+{rows}
+| **Total** | **{total:,}** | **100%** |
+
+The analysis followed 2,283 commits across three application histories, carrying unchanged lines across repository handoffs. It used local command records for Codex and Gemini and commit co-author credits for Claude. Branch names alone were insufficient. A commit can combine work from several people or tools, so these estimates cannot establish individual authorship, effort or ownership.
+
+The {total:,}-line sample covers production Kotlin, Java, C/C++ and JavaScript, including the vinyl engine. It excludes blank lines, common comment lines, tests, debug code, tools, bundled upstream code, markup and stylesheets. Its scope differs from the physical line count above. Percentages are rounded independently.
+
+The public generator preserves these historical totals. Reconstructing the attribution requires earlier repositories and private session records."""
+
+
 def render_markdown(m: dict, updated: str) -> str:
     lang_rows = []
     for lang, count in sorted(m["lang_lines"].items(), key=lambda kv: (-kv[1], kv[0])):
@@ -372,6 +400,8 @@ Updated: {updated} (Version {m['version_name']} · build {m['version_code']}; ge
 {lang_table}
 
 Physical lines, including comments and blanks, in tracked first-party production source (`main`/`debug`/`release`). Excludes tests, tools, generated/vendor code, assets and documentation. Percentages are rounded.
+
+{build45_attribution()}
 
 ## Structure and scale
 

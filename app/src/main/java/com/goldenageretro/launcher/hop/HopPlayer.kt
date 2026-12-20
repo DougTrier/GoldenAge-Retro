@@ -24,6 +24,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.goldenageretro.launcher.ShellRouterState
 import com.goldenageretro.theme.Theme
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 internal val LocalHopPlayer = staticCompositionLocalOf<HopPlayer?> { null }
@@ -60,8 +61,22 @@ internal class HopPlayer(val router: ShellRouterState) {
 /** The registered owner exists only while a deck is mounted. Older window disposal cannot clear a newer one. */
 internal object HopHandoff {
     private val owner = AtomicReference<HopPlayer?>()
+    private val externalReferenceBrowse = AtomicBoolean(false)
     fun attach(player: HopPlayer) { owner.set(player) }
     fun detach(player: HopPlayer) { owner.compareAndSet(player, null) }
+
+    /**
+     * Marks a validated Discovery/Time Machine external reference link launch (`INV-HOP-DISCOVER-002`) so single-screen
+     * devices keep The Hop playing in the background across `ON_STOP` and return straight to the newspaper on Back.
+     */
+    fun beginExternalReferenceBrowse() { externalReferenceBrowse.set(true) }
+
+    /** Clears the one-shot external reference browse flag on foreground return or game launch. */
+    fun clearExternalReferenceBrowse() { externalReferenceBrowse.set(false) }
+
+    /** True only while returning from a validated external Discovery reference browse (`INV-HOP-DISCOVER-002`). */
+    fun shouldPreservePlaybackOnStop(): Boolean = externalReferenceBrowse.get()
+
     fun warpVolume(gain: Float): Float {
         val player = owner.get() ?: return gain
         if (!player.kept || !player.audible) return gain
@@ -69,6 +84,7 @@ internal object HopHandoff {
     }
 
     fun beforeGame() {
+        externalReferenceBrowse.set(false)
         val player = owner.get() ?: return
         val table = player.table ?: return
         if (Looper.myLooper() == Looper.getMainLooper()) player.stop()
@@ -86,7 +102,13 @@ internal fun BindHopPlayer(player: HopPlayer, table: HopTurntable, media: HopMed
         player.media = media
         HopHandoff.attach(player)
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && player.kept) player.stop()
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (player.kept && !HopHandoff.shouldPreservePlaybackOnStop()) player.stop()
+                }
+                Lifecycle.Event.ON_START -> HopHandoff.clearExternalReferenceBrowse()
+                else -> Unit
+            }
         }
         lifecycle.addObserver(observer)
         onDispose {

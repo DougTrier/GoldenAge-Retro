@@ -157,7 +157,7 @@ private fun triggerTapeFlipAndSfx(
     view: android.view.View,
     context: Context,
 ) {
-    val livePlayingNow = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+    val livePlayingNow = table.isActivelyPlaying(st)
     if (machine.startCassetteFlipAnimation(livePlayingNow)) table.stop()
     for (sfx in machine.drainSfx()) HopSounds.play(table.engine, sfx)
     HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
@@ -223,7 +223,7 @@ internal fun HopTapePlayerStage(
 
     val handleButton: (HopTapeButton) -> Unit = { btn ->
         val stNow = currentGetVinylState()
-        val livePlaying = table.motor && stNow.rate > 0.05 && table.armMode == ArmMode.DOWN
+        val livePlaying = table.isActivelyPlaying(stNow)
         dispatchTapeButton(btn, machine, table, livePlaying, view, context) { currentOnCommitWindSeek(it) }
         uiRev++
         frameTick++
@@ -301,10 +301,12 @@ internal fun HopTapePlayerStage(
             frameTick
             @Suppress("UNUSED_EXPRESSION")
             uiRev
+            @Suppress("UNUSED_EXPRESSION") // Subscribe Canvas draw phase to Tape machine transitions.
+            machine.stateRevision
             val body = HopTapeAnchors.bodyRect(size, machine.doorAngleDeg)
             val rec = table.record
             val st = currentGetVinylState()
-            val livePlayingNow = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+            val livePlayingNow = table.isActivelyPlaying(st)
             val labelTitle = if (rec == null) "GoldenAge Mixtape" else activeAlbum?.title ?: rec.track.album.ifBlank { rec.track.title }
             drawTapePlayerHardware(
                 art = art,
@@ -439,10 +441,13 @@ private suspend fun runTapeStepperLoop(
             val dt = if (lastNs == 0L) (1f / 60f) else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
             lastNs = now
             val st = getVinylState()
-            val playing = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+            val playing = table.isActivelyPlaying(st)
             val previousTransport = machine.transport
+            val previousRev = machine.stateRevision
             moving = stepTapeTransport(machine, table, dt, playing, st, onFlipSide)
-            if (moving || playing || previousTransport != machine.transport) onFrameTick(now)
+            if (moving || playing || previousTransport != machine.transport || previousRev != machine.stateRevision) {
+                onFrameTick(now)
+            }
         }
         if (!moving) {
             lastNs = 0L
@@ -462,13 +467,17 @@ private fun dispatchTapeButton(
 ) {
     when (btn) {
         HopTapeButton.EJECT -> {
-            if (machine.requestEjectOrToggleDoor(enginePlaying)) table.stop()
+            if (machine.requestEjectOrToggleDoor(enginePlaying || table.motor || table.armMode == ArmMode.CUED)) {
+                table.stop()
+            }
             HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
         }
         HopTapeButton.PLAY -> {
-            val wasWinding = machine.transport == HopTapeTransport.FAST_FORWARD || machine.transport == HopTapeTransport.REWIND
+            val shouldCommitWind = machine.transport == HopTapeTransport.FAST_FORWARD ||
+                machine.transport == HopTapeTransport.REWIND || machine.hasPendingWindSeek
             if (machine.pressTransport(HopTapeButton.PLAY)) {
-                if (wasWinding) {
+                if (shouldCommitWind) {
+                    machine.clearPendingWindSeek()
                     onCommitWindSeek(HopTapePhysics.canonicalXToSideProgress(machine.canonicalX, machine.activeSide))
                 } else {
                     table.startCleanDigitalPlayback()
@@ -1250,7 +1259,6 @@ internal fun HopTapeCaseShelfView(
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
             },
             onInsertSide = { side ->
-                machine.startCassetteLoadAnimation(inspected.key, side)
                 HapticFeedbackEngine.emit(view, context, HapticCue.BUTTON_CLICK)
                 onInsertAlbumTape(inspected, side)
                 inspectedKey = null

@@ -21,7 +21,7 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 
 **Published download: Version 1.34.1.5 · build 49** · Android 11 or later (API 30+) · Signed APK (`38.7 MiB`)
 
-**Current source: Version 1.34.1.5 · build 49.** See the [build 49 source notes](docs/releases/build49.md) for phone layouts, TV remote controls and search improvements.
+**Current source: Version 1.34.1.6 · build 50.** See the [build 50 source notes](docs/releases/build50.md) for The Hop mechanical interlocks, button sync fixes, and Discovery external link routing.
 
 1. Download the **[signed APK][apk]** directly on your handheld, or copy it over from a computer (also listed on the [GitHub release page][release] with its [SHA-256 checksum][checksum]).
 2. Open the APK from **Downloads** and allow your browser or file manager to install unknown apps if Android asks.

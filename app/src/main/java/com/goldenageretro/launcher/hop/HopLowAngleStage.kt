@@ -205,7 +205,8 @@ internal object HopLowAngleStage {
      * Note: the side cobalt-blue strobe turret is purely a timing strobe light — tapping it never starts or stops
      * playback; only tapping the tonearm gimbal assembly lifts/lowers the cue lever.
      */
-    fun hitControl(canvasSize: Size, pos: Offset): HopControl? {
+    fun hitControl(canvasSize: Size, pos: Offset, needleCamera: Boolean = false): HopControl? {
+        if (needleCamera) return null
         val (s, ox, oy) = coverFit(canvasSize)
         val rx = (pos.x - ox) / s
         val ry = (pos.y - oy) / s

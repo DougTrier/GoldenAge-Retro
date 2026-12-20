@@ -139,7 +139,7 @@ internal object HopDeckAccessibilitySpecs {
                 stateRes = if (!livePlaying && !machine.pausedLatched && lidClosed) R.string.hop_a11y_state_stopped else if (canTransport) R.string.hop_a11y_state_active else lockRes,
                 label = "CD Stop",
                 stateText = if (!livePlaying && !machine.pausedLatched && lidClosed) "Stopped" else if (canTransport) "Active" else lockText,
-                enabled = !hold && lidClosed && !machine.isLoadingDisc,
+                enabled = !hold,
                 leftNorm = 0.624f,
                 topNorm = 0.790f,
                 rightNorm = 0.707f,
@@ -175,7 +175,7 @@ internal object HopDeckAccessibilitySpecs {
                 stateRes = if (hold) R.string.hop_a11y_state_locked_hold else lidStateRes,
                 label = lidLabel,
                 stateText = if (hold) "Locked by Hold switch" else lidStateText,
-                enabled = !hold && !machine.isLoadingDisc,
+                enabled = !hold,
                 leftNorm = 0.862f,
                 topNorm = 0.790f,
                 rightNorm = 0.965f,
@@ -219,6 +219,8 @@ internal object HopDeckAccessibilitySpecs {
         val sideDesc = if (machine.activeSide == HopTapeSide.SIDE_B) "Side B" else "Side A"
         val playing = livePlaying || machine.transport == HopTapeTransport.PLAYING
         val flipReady = doorOpen && seated && !busy
+        val canPauseTape = canTransport &&
+            (machine.transport == HopTapeTransport.PLAYING || machine.transport == HopTapeTransport.PAUSED)
         return listOf(
             HopAccessibleDeckControl(
                 id = TAPE_PLAY,
@@ -236,10 +238,18 @@ internal object HopDeckAccessibilitySpecs {
             HopAccessibleDeckControl(
                 id = TAPE_PAUSE,
                 labelRes = R.string.hop_a11y_tape_pause,
-                stateRes = if (machine.transport == HopTapeTransport.PAUSED) R.string.hop_a11y_state_paused else if (canTransport) R.string.hop_a11y_state_ready else lockRes,
+                stateRes = when {
+                    machine.transport == HopTapeTransport.PAUSED -> R.string.hop_a11y_state_paused
+                    canPauseTape -> R.string.hop_a11y_state_ready
+                    else -> lockRes
+                },
                 label = "Cassette Pause",
-                stateText = if (machine.transport == HopTapeTransport.PAUSED) "Paused" else if (canTransport) "Ready" else lockText,
-                enabled = canTransport,
+                stateText = when {
+                    machine.transport == HopTapeTransport.PAUSED -> "Paused"
+                    canPauseTape -> "Ready"
+                    else -> lockText
+                },
+                enabled = canPauseTape,
                 leftNorm = 0.288f,
                 topNorm = 0.760f,
                 rightNorm = 0.384f,
@@ -248,10 +258,18 @@ internal object HopDeckAccessibilitySpecs {
             HopAccessibleDeckControl(
                 id = TAPE_STOP,
                 labelRes = R.string.hop_a11y_tape_stop,
-                stateRes = if (machine.transport == HopTapeTransport.STOPPED) R.string.hop_a11y_state_stopped else if (doorClosed && !busy) R.string.hop_a11y_state_active else lockRes,
+                stateRes = when {
+                    machine.transport == HopTapeTransport.STOPPED -> R.string.hop_a11y_state_stopped
+                    canTransport -> R.string.hop_a11y_state_active
+                    else -> lockRes
+                },
                 label = "Cassette Stop",
-                stateText = if (machine.transport == HopTapeTransport.STOPPED) "Stopped" else if (doorClosed && !busy) "Active" else lockText,
-                enabled = doorClosed && !busy,
+                stateText = when {
+                    machine.transport == HopTapeTransport.STOPPED -> "Stopped"
+                    canTransport -> "Active"
+                    else -> lockText
+                },
+                enabled = canTransport,
                 leftNorm = 0.384f,
                 topNorm = 0.760f,
                 rightNorm = 0.480f,
@@ -413,7 +431,7 @@ internal fun HopCdAccessibleLayer(
     uiRev
     val body = HopCdAnchors.bodyRect(stageSize, machine.lidAngleDeg)
     val st = getVinylState()
-    val livePlaying = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+    val livePlaying = table.isActivelyPlaying(st)
     HopDeckAccessibleOverlay(
         body = body,
         controls = HopDeckAccessibilitySpecs.cdControls(machine, livePlaying),
@@ -447,7 +465,7 @@ internal fun HopTapeAccessibleLayer(
     uiRev
     val body = HopTapeAnchors.bodyRect(stageSize, machine.doorAngleDeg)
     val st = getVinylState()
-    val livePlaying = table.motor && st.rate > 0.05 && table.armMode == ArmMode.DOWN
+    val livePlaying = table.isActivelyPlaying(st)
     HopDeckAccessibleOverlay(
         body = body,
         controls = HopDeckAccessibilitySpecs.tapeControls(machine, livePlaying),

@@ -142,14 +142,22 @@ internal fun HopSingleConsole(
 @Composable
 private fun Transport(table: HopTurntable, media: HopMediaSession, modifier: Modifier, browse: () -> Unit) {
     val playing = table.motor && table.armMode == ArmMode.DOWN
+    val cdHold = table.settings.deckMode == HopDeckMode.CD && table.cdMachine.holdLocked
+    @Suppress("UNUSED_EXPRESSION") // Subscribe Compose to CD HOLD lock transitions.
+    table.cdMachine.stateRevision
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
         if (table.record == null) {
             DeckKey("Choose music", Modifier.weight(1f), action = browse)
         } else {
             DeckKey("Previous", Modifier.weight(1.25f), action = media.onPrevious)
-            DeckKey(if (playing) "Pause" else "Play", Modifier.weight(1f),
-                true, if (playing) media.onPause else media.onPlay)
-            DeckKey("Stop", Modifier.weight(1f), action = media.onStop)
+            DeckKey(if (playing) "Pause" else "Play", Modifier.weight(1f), true) {
+                if (!cdHold) {
+                    if (playing) media.onPause() else media.onPlay()
+                }
+            }
+            DeckKey("Stop", Modifier.weight(1f)) {
+                if (!cdHold) media.onStop()
+            }
             DeckKey("Next", Modifier.weight(1f), action = media.onNext)
         }
     }
@@ -205,12 +213,16 @@ private fun DeckOptions(
 @Composable
 private fun VinylOptions(table: HopTurntable, press: (HopControl) -> Unit, flip: () -> Unit) {
     val closeUp = table.settings.lowAngleView
+    val needleActive = table.needleCamera && closeUp && table.record != null &&
+        table.armMode in listOf(ArmMode.DOWN, ArmMode.LANDING, ArmMode.CUED, ArmMode.RUNOUT)
     val is45 = table.platterRpm == Rpm.RPM_45
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         DeckKey("Overhead", Modifier.weight(1f), !closeUp) {
+            table.needleCamera = false
             table.updateSettings(table.settings.copy(lowAngleView = false))
         }
-        DeckKey("Close-up", Modifier.weight(1f), closeUp) {
+        DeckKey("Close-up", Modifier.weight(1f), closeUp && !table.needleCamera) {
+            table.needleCamera = false
             table.updateSettings(table.settings.copy(lowAngleView = true))
         }
     }
@@ -222,7 +234,7 @@ private fun VinylOptions(table: HopTurntable, press: (HopControl) -> Unit, flip:
     }
     var expanded by rememberSaveable { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        DeckKey("Needle view", Modifier.weight(1f), table.needleCamera && closeUp) {
+        DeckKey("Needle view", Modifier.weight(1f), needleActive) {
             table.needleCamera = !closeUp || !table.needleCamera
             if (!closeUp) table.updateSettings(table.settings.copy(lowAngleView = true))
         }

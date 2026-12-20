@@ -9,12 +9,15 @@
 
 package com.goldenageretro.launcher.catalog.timemachine
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
 import android.os.SystemClock
 import com.goldenageretro.launcher.AppProviderPauses
 import com.goldenageretro.launcher.BuildConfig
+import com.goldenageretro.launcher.CompanionLaunches
+import com.goldenageretro.launcher.hop.HopHandoff
 import com.goldenageretro.launcher.scrape.ScreenScraperJson
 import com.goldenageretro.persistence.LibraryGamePreview
 import com.goldenageretro.security.http.BodyRole
@@ -1590,19 +1593,35 @@ internal object TimeMachineAlmanac {
         return target.port == 443 && target.host.lowercase() in ALLOWED_EXTERNAL_HOSTS
     }
 
-    /** Opens a validated HTTPS reference link on an allowlisted host; never throws on missing browser. */
+    /**
+     * Opens a validated HTTPS reference link on an allowlisted host (`INV-HOP-DISCOVER-002`, `INV-613`):
+     * - Dual-screen devices launch the browser on the companion screen so Discovery and music stay active on top.
+     * - Single-screen devices keep background music alive across `ON_STOP` and return straight here on Back/B.
+     * Never throws on missing browser.
+     */
     fun openExternalLink(context: Context, url: String): Boolean {
         if (!isAllowedExternalReferenceUrl(url)) return false
         val uri = runCatching { url.trim().toUri() }.getOrNull() ?: return false
         if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrBlank()) return false
-        val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+        val baseIntent = Intent(Intent.ACTION_VIEW, uri).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return runCatching {
-            context.startActivity(intent)
+        val companionIntent = Intent(baseIntent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val companionDisplay = CompanionLaunches.screen(context, companionIntent)
+        if (companionDisplay != null) {
+            return runCatching {
+                CompanionLaunches.start(context, baseIntent)
+                true
+            }.getOrDefault(false)
+        }
+        if (context !is Activity) baseIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        HopHandoff.beginExternalReferenceBrowse()
+        val launched = runCatching {
+            context.startActivity(baseIntent)
             true
         }.getOrDefault(false)
+        if (!launched) HopHandoff.clearExternalReferenceBrowse()
+        return launched
     }
 
     private fun enc(raw: String): String = URLEncoder.encode(raw, "UTF-8")
