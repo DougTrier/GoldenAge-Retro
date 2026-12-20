@@ -377,7 +377,7 @@ class OperationFastSetupBehavioralRegressionTest {
             label = "Dolphin Emulator",
             current = false,
             fingerprint = "fp-main",
-            recommended = true,
+            recommended = com.goldenageretro.launcher.launch.EmulatorRoutes.isRecommendedRoute("dolphin.autostart"),
             packageName = "org.dolphinemu.dolphinemu",
         )
         val dolphinLegacy = RouteOption(
@@ -385,9 +385,12 @@ class OperationFastSetupBehavioralRegressionTest {
             label = "Dolphin for Handheld",
             current = false,
             fingerprint = "fp-handheld",
-            recommended = false,
+            recommended = com.goldenageretro.launcher.launch.EmulatorRoutes
+                .isRecommendedRoute("dolphin-handheld.autostart"),
             packageName = "org.dolphinemu.handheld",
         )
+        assertTrue(dolphinMain.recommended)
+        assertFalse(dolphinLegacy.recommended)
         assertEquals(dolphinMain, automaticEmulatorDefault(listOf(dolphinMain, dolphinLegacy)))
 
         val secondRecommended = dolphinLegacy.copy(recommended = true)

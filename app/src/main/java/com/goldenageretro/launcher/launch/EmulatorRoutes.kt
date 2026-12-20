@@ -417,6 +417,11 @@ internal object EmulatorRoutes {
     fun forSystem(system: String): List<EmulatorRoute> = offered().filter { system in it.systems }
 
     /** Current-user package/activity resolution; callers already use the IO lane for package-manager reads. */
+    /** Mainline recommended standalone routes that auto-default over legacy/secondary forks (INV-ONB-10). */
+    private val RECOMMENDED_ROUTE_IDS: Set<String> = setOf("dolphin.autostart")
+
+    fun isRecommendedRoute(routeId: String): Boolean = routeId in RECOMMENDED_ROUTE_IDS
+
     fun installedSystem(context: android.content.Context, system: String): List<EmulatorRoute> {
         val availability = EmulatorAvailability(context)
         return forSystem(system).filter { BorrowedEmulatorPackages.allows(context, it) }.map {

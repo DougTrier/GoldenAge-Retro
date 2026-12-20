@@ -800,6 +800,7 @@ internal class GameLauncher(
             val core = (route.handoff as? Handoff.RetroArchCore)?.core
             RouteOption(route.id, label(route.packageName) + (core?.let { " · $it" } ?: ""),
                 desired.routeId == route.id && desired.routeFingerprint == proof.fingerprint, proof.fingerprint,
+                recommended = EmulatorRoutes.isRecommendedRoute(route.id),
                 packageName = route.packageName)
         }
         val reason = when {
