@@ -74,7 +74,7 @@ SPDX-License-Identifier: Apache-2.0
     <string name="emulator_catalog_page_failed">No app could open the official page for %1$s.</string>
     <string name="emulator_catalog_request_failed">Could not complete the request for %1$s. Please try again.</string>
     <string name="emulator_catalog_for_your_games">Showing emulators for your scanned platforms (%1$d).</string>
-    <string name="emulator_catalog_show_all_platforms">Show all platforms</string>
+    <string name="emulator_catalog_show_all_platforms">All platforms</string>
     <string name="emulator_catalog_only_my_platforms">Only my platforms</string>
     <string name="emulator_catalog_link_broken">%1$s’s download page looks unavailable right now. Try Obtainium or check Settings › Check for Updates.</string>
     <string name="emulator_catalog_offline">No internet connection. Connect to Wi-Fi to download %1$s.</string>
