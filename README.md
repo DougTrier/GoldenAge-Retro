@@ -11,7 +11,7 @@
 
 </div>
 
-![GoldenAge Retro on a purple AYN Thor, showing the collapsed-rail 3-card game library on the top display and the Command Deck on the lower display](docs/images/goldenage-retro-hero.jpg)
+![GoldenAge Retro on an AYN Thor with Astral Courier and Cloud Harbor Dash above the lower-screen controls](docs/images/demo-hero.jpg)
 
 Pick a game folder, browse your collection by box art, and press **Play**. GoldenAge Retro runs completely offline on one screen or two, sets up directly on your handheld without a PC, and launches games through the emulators you already use.
 
@@ -77,15 +77,19 @@ Compare the signed APK against the published [SHA-256 checksum][checksum] for **
 
 ## Screenshots
 
+The games and cover art shown in the library are fictional and aren’t included with GoldenAge Retro.
+
+### Library & Search
+
+| Browse by cover | Search by title |
+| :---: | :---: |
+| [![Library showing Astral Courier and Cloud Harbor Dash](docs/images/demo-library.webp)](docs/images/demo-library.webp) | [![Searching for Orbit brings up Deep Orbit](docs/images/demo-search.webp)](docs/images/demo-search.webp) |
+
 ### Dual-Screen Experience (AYN Thor)
 
-| Library & Collapsed Side Panel (3 Cards Across) | Nostalgia Jackpot Slot Machine |
+| Game library & lower-screen controls | Private BBS & Hayes Smartmodem |
 | :---: | :---: |
-| [![Dual-screen library with collapsed side panel and lower Command Deck](docs/images/library-dualscreen.webp)](docs/images/library-dualscreen.webp) | [![Dual-screen Nostalgia Jackpot slot machine random game picker](docs/images/slot-machine-dualscreen.webp)](docs/images/slot-machine-dualscreen.webp) |
-
-| Mechanical Typewriter Search | Private BBS & Hayes Smartmodem |
-| :---: | :---: |
-| [![Dual-screen search with lower-screen mechanical typewriter keyboard](docs/images/typewriter-dualscreen.webp)](docs/images/typewriter-dualscreen.webp) | [![Dual-screen Private BBS and lower-screen Hayes Smartmodem deck](docs/images/bbs-smartmodem-dualscreen.webp)](docs/images/bbs-smartmodem-dualscreen.webp) |
+| [![AYN Thor showing the demo library above the settings controls](docs/images/demo-thor.webp)](docs/images/demo-thor.webp) | [![Dual-screen Private BBS and lower-screen Hayes Smartmodem deck](docs/images/bbs-smartmodem-dualscreen.webp)](docs/images/bbs-smartmodem-dualscreen.webp) |
 
 ### Retro Time Machine Newspaper
 
@@ -103,9 +107,9 @@ Compare the signed APK against the published [SHA-256 checksum][checksum] for **
 
 ### Theming & Desktop Theme Studio
 
-| Classic Minimal Style | Desktop Theme Studio (Live Wi-Fi Editor) |
+| Midnight Arcade Theme | Desktop Theme Studio (Live Wi-Fi Editor) |
 | :---: | :---: |
-| [![GoldenAge Retro Classic minimal text theme without arcade buttons](docs/images/classic-minimal.webp)](docs/images/classic-minimal.webp) | [![GoldenAge Retro Desktop Theme Studio showing live font preview, picker, and Undo last change](docs/images/theme-studio.webp)](docs/images/theme-studio.webp) |
+| [![Midnight Arcade theme with Astral Courier and Cloud Harbor Dash](docs/images/demo-midnight-arcade.webp)](docs/images/demo-midnight-arcade.webp) | [![GoldenAge Retro Desktop Theme Studio showing live font preview, picker, and Undo last change](docs/images/theme-studio.webp)](docs/images/theme-studio.webp) |
 
 ---
 
