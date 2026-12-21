@@ -19,6 +19,11 @@ Pick a game folder, browse your collection by box art, and press **Play**. Golde
 
 ## Install
 
+[![Download Signed APK](https://img.shields.io/badge/Download_Signed_APK-F5C56C?style=for-the-badge)][apk]
+[![Add to Obtainium](https://img.shields.io/badge/Add_to_Obtainium-59469B?style=for-the-badge)][obtainium]
+
+**Using Obtainium?** Tap **Add to Obtainium** on your handheld, choose **Continue**, then refresh to check for updates. If the link doesn’t open the app, [download the JSON file](https://dougtrier.github.io/GoldenAge-Retro-Website/GoldenAge-Retro-Obtainium.json) and import it in Obtainium.
+
 **Published download: Version 1.34.1.10 · build 54** · Android 11 or later (API 30+) · Signed APK (`38.7 MiB`)
 
 **Current source: Version 1.34.1.10 · build 54.** See the [build 54 source notes](docs/releases/build54.md) for the two-section Recommended vs. Other alternatives emulator list (putting the consensus #1 emulator per scanned system right at the top for instant Install → Install setup), direct cert-pinned official APK feeds for RetroArch, Dolphin, and PPSSPP, and platform-selectable Free Box Art (`INV-ONB-01..20`).
@@ -149,6 +154,7 @@ Copyright © 2026 Doug Trier.
 - **Private BBS modules (`bbs/`):** [Mozilla Public License 2.0](LICENSES/MPL-2.0.txt)
 - **Bundled fonts & attributions:** SIL Open Font License and third-party attributions listed in [NOTICE](NOTICE)
 
+[obtainium]: https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.goldenageretro.launcher%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2FDougTrier%2FGoldenAge-Retro%22%2C%22author%22%3A%22DougTrier%22%2C%22name%22%3A%22GoldenAge%20Retro%22%2C%22additionalSettings%22%3A%22%7B%5C%22includePrereleases%5C%22%3Afalse%2C%5C%22versionExtractionRegEx%5C%22%3A%5C%22%5C%5C%5C%5C%2B%28%5B0-9%5D%2B%29%24%5C%22%2C%5C%22matchGroupToUse%5C%22%3A%5C%221%5C%22%2C%5C%22useVersionCodeAsOSVersion%5C%22%3Atrue%7D%22%7D
 [apk]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.1.10%2B54/GoldenAge-Retro-1.34.1.10-build54.apk
 [checksum]: https://github.com/DougTrier/GoldenAge-Retro/releases/download/v1.34.1.10%2B54/GoldenAge-Retro-1.34.1.10-build54.apk.sha256
 [release]: https://github.com/DougTrier/GoldenAge-Retro/releases/tag/v1.34.1.10%2B54
